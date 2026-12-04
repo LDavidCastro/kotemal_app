@@ -27,6 +27,7 @@ dependencies:
   path_provider: ^2.1.6
   image_cropper: ^12.2.1
   flutter_local_notifications: ^17.2.4
+  pdf: ^3.11.1
 
 dev_dependencies:
   flutter_test:

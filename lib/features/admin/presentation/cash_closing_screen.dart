@@ -2,12 +2,15 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/share_pdf_file.dart';
 
 const _ordersWithItemsSelect =
     'id, total, payment_method, paid_at, delivery_type, customer_phone, '
@@ -56,6 +59,63 @@ String _fileDate(DateTime value) {
 }
 
 String _shortDate(DateTime value) => Formatters.dateTime(value).split(' ').first;
+
+const _rangeOptions = [
+  'Últimos 7 días',
+  'Últimos 30 días',
+  'Este Mes',
+  'Todo el historial',
+];
+
+DateTimeRange? _dateRangeForOption(String range) {
+  final now = DateTime.now();
+  switch (range) {
+    case 'Últimos 7 días':
+      return DateTimeRange(
+        start: DateTime(now.year, now.month, now.day - 6),
+        end: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      );
+    case 'Últimos 30 días':
+      return DateTimeRange(
+        start: DateTime(now.year, now.month, now.day - 29),
+        end: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      );
+    case 'Este Mes':
+      return DateTimeRange(
+        start: DateTime(now.year, now.month, 1),
+        end: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      );
+    case 'Todo el historial':
+      return null;
+  }
+  return null;
+}
+
+bool _closureInRange(Map<String, dynamic> closure, DateTimeRange? range) {
+  if (range == null) return true;
+
+  final date = _parseDate(closure['closure_date']);
+  if (date == null) return false;
+
+  final day = DateTime(date.year, date.month, date.day);
+  final start = DateTime(range.start.year, range.start.month, range.start.day);
+  final end = DateTime(range.end.year, range.end.month, range.end.day);
+  return !day.isBefore(start) && !day.isAfter(end);
+}
+
+String _closureDateRangeLabel(List<Map<String, dynamic>> closures) {
+  DateTime? oldest;
+  DateTime? newest;
+  for (final closure in closures) {
+    final date = _parseDate(closure['closure_date']);
+    if (date == null) continue;
+    if (oldest == null || date.isBefore(oldest)) oldest = date;
+    if (newest == null || date.isAfter(newest)) newest = date;
+  }
+  return oldest != null && newest != null
+      ? '${_shortDate(oldest)} al ${_shortDate(newest)}'
+      : 'Sin fechas registradas';
+}
 
 Future<List<Map<String, dynamic>>> _fetchOrdersWithItems(
   List<Object?> orderIds,
@@ -422,6 +482,271 @@ Future<void> _exportExcelCsv({
   );
 }
 
+Future<void> _exportCompletePdfReport({
+  required List<Map<String, dynamic>> orders,
+  required DateTime cutoff,
+  _ReportStats? stats,
+  double expenses = 0,
+  List<Map<String, dynamic>> expensesList = const [],
+  Object? closureId,
+  String? title,
+  String? periodLabel,
+  String? notes,
+  List<Map<String, dynamic>> closures = const [],
+}) async {
+  final report = stats ?? _ReportStats.fromOrders(orders);
+  final reportTitle = title ??
+      (closureId != null
+          ? 'Cierre #$closureId - ${_shortDate(cutoff)}'
+          : 'Cierre de Caja Activo');
+  final bytes = await _buildCompletePdfReport(
+    orders: orders,
+    generatedAt: cutoff,
+    title: reportTitle,
+    periodLabel: periodLabel,
+    notes: notes,
+    stats: report,
+    expenses: expenses,
+    expensesList: expensesList,
+    closures: closures,
+  );
+  final fileName = 'reporte_kotemal_${_fileDate(cutoff)}.pdf';
+  final file = await createSharePdfFile(bytes: bytes, fileName: fileName);
+
+  await SharePlus.instance.share(
+    ShareParams(
+      files: [file],
+      fileNameOverrides: [file.name],
+      subject: 'Reporte completo K\'OTEMAL',
+      title: 'Reporte PDF completo K\'OTEMAL',
+      text: '📄 $reportTitle — K\'OTEMAL\n'
+          'Total recaudado: ${Formatters.currency(report.revenue)}\n'
+          'Gastos: ${Formatters.currency(expenses)}\n'
+          'Balance neto: ${Formatters.currency(report.revenue - expenses)}',
+    ),
+  );
+}
+
+Future<Uint8List> _buildCompletePdfReport({
+  required List<Map<String, dynamic>> orders,
+  required DateTime generatedAt,
+  required String title,
+  required _ReportStats stats,
+  required double expenses,
+  required List<Map<String, dynamic>> expensesList,
+  required List<Map<String, dynamic>> closures,
+  String? periodLabel,
+  String? notes,
+}) async {
+  final document = pw.Document();
+  final revenue = stats.revenue;
+  final topProducts = _pdfTopProducts(orders);
+  final includeClosureId = closures.isNotEmpty;
+  final orderRows = _pdfOrderRows(orders, includeClosureId: includeClosureId);
+  final trimmedNotes = notes?.trim() ?? '';
+
+  document.addPage(
+    pw.MultiPage(
+      pageTheme: const pw.PageTheme(
+        pageFormat: PdfPageFormat.letter,
+        margin: pw.EdgeInsets.all(24),
+      ),
+      maxPages: 1000,
+      footer: (context) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(
+            'K\'OTEMAL · Reporte de cierre de caja',
+            style: pw.TextStyle(fontSize: 7, color: PdfColor.fromHex('#616161')),
+          ),
+          pw.Text(
+            'Página ${context.pageNumber} de ${context.pagesCount}',
+            style: pw.TextStyle(fontSize: 7, color: PdfColor.fromHex('#616161')),
+          ),
+        ],
+      ),
+      build: (context) => [
+        _pdfReportHeader(
+          title: title,
+          generatedAt: generatedAt,
+          periodLabel: periodLabel,
+        ),
+        pw.SizedBox(height: 14),
+        _pdfKpiRow(stats: stats, expenses: expenses),
+        pw.SizedBox(height: 16),
+        _pdfChartTitle('Métodos de Pago'),
+        _pdfBarRow(
+          label: 'Efectivo',
+          valueText: Formatters.currency(stats.cash),
+          secondaryText: _pdfPercent(stats.cash, revenue),
+          ratio: _pdfRatio(stats.cash, revenue),
+          color: PdfColor.fromHex('#2E7D32'),
+        ),
+        _pdfBarRow(
+          label: 'Transferencia',
+          valueText: Formatters.currency(stats.transfer),
+          secondaryText: _pdfPercent(stats.transfer, revenue),
+          ratio: _pdfRatio(stats.transfer, revenue),
+          color: PdfColor.fromHex('#1565C0'),
+        ),
+        pw.SizedBox(height: 14),
+        _pdfChartTitle('Modalidad de Consumo'),
+        _pdfBarRow(
+          label: 'En Local',
+          valueText: Formatters.currency(stats.localTotal),
+          secondaryText: '${stats.localCount} órd.',
+          ratio: _pdfRatio(stats.localTotal, revenue),
+          color: PdfColor.fromHex('#EF6C00'),
+        ),
+        _pdfBarRow(
+          label: 'Para Llevar',
+          valueText: Formatters.currency(stats.takeawayTotal),
+          secondaryText: '${stats.takeawayCount} órd.',
+          ratio: _pdfRatio(stats.takeawayTotal, revenue),
+          color: PdfColor.fromHex('#00838F'),
+        ),
+        _pdfBarRow(
+          label: 'Domicilio',
+          valueText: Formatters.currency(stats.deliveryTotal),
+          secondaryText: '${stats.deliveryCount} órd.',
+          ratio: _pdfRatio(stats.deliveryTotal, revenue),
+          color: PdfColor.fromHex('#6A3AB2'),
+        ),
+        pw.SizedBox(height: 14),
+        _pdfChartTitle('Top 5 Platillos Más Vendidos del Corte'),
+        if (topProducts.isEmpty)
+          _pdfEmptyText('No hay platillos vendidos en este corte.')
+        else
+          ...topProducts.map((product) {
+            final maxQuantity = topProducts.first.quantity;
+            return _pdfBarRow(
+              label: product.name,
+              valueText: Formatters.currency(product.revenue),
+              secondaryText: '${product.quantity} uds.',
+              ratio: _pdfRatio(product.quantity, maxQuantity),
+              color: PdfColor.fromHex('#C25229'),
+              labelWidth: 118,
+              barWidth: 180,
+            );
+          }),
+        if (trimmedNotes.isNotEmpty) ...[
+          pw.SizedBox(height: 12),
+          pw.Container(
+            width: double.infinity,
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              color: PdfColor.fromHex('#FAF6F1'),
+              border: pw.Border.all(color: PdfColor.fromHex('#E0D6CC')),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Text(
+              'Notas del turno / arqueo de caja:\n$trimmedNotes',
+              style: pw.TextStyle(fontSize: 9, color: PdfColor.fromHex('#4B2618')),
+            ),
+          ),
+        ],
+        pw.NewPage(),
+        _pdfTableSectionTitle('Desglose Completo de Órdenes y Platillos'),
+        pw.SizedBox(height: 8),
+        if (orderRows.isEmpty)
+          _pdfEmptyText('No hay órdenes registradas en este reporte.')
+        else
+          _pdfStyledTable(
+            headers: [
+              if (includeClosureId) 'Cierre #',
+              'Orden #',
+              'Fecha/Hora',
+              'Modalidad',
+              'Pago',
+              'Cant.',
+              'Platillo',
+              'Sin / Extras',
+              'P. Unit',
+              'Subtotal',
+              'Total Orden',
+            ],
+            rows: orderRows,
+            columnWidths: _pdfOrderColumnWidths(includeClosureId),
+            rightAlignedColumns: {
+              4 + (includeClosureId ? 1 : 0),
+              7 + (includeClosureId ? 1 : 0),
+              8 + (includeClosureId ? 1 : 0),
+              9 + (includeClosureId ? 1 : 0),
+            },
+          ),
+        if (expensesList.isNotEmpty) ...[
+          pw.SizedBox(height: 18),
+          _pdfTableSectionTitle('Registro Detallado de Gastos'),
+          pw.SizedBox(height: 8),
+          _pdfStyledTable(
+            headers: const [
+              'Fecha/Hora',
+              'Concepto / Descripción',
+              'Categoría',
+              'Monto (Q)',
+            ],
+            rows: [
+              ...expensesList.map((expense) {
+                final description =
+                    expense['description']?.toString().trim() ?? '';
+                return [
+                  _pdfDateTime(_parseDate(expense['created_at'])),
+                  description.isEmpty ? 'Sin descripción' : description,
+                  expense['category']?.toString() ?? 'Gasto',
+                  Formatters.currency(
+                    (expense['amount'] as num?)?.toDouble() ?? 0,
+                  ),
+                ];
+              }),
+              ['', 'TOTAL GASTOS', '', Formatters.currency(expenses)],
+            ],
+            columnWidths: const {
+              0: pw.FixedColumnWidth(82),
+              1: pw.FlexColumnWidth(2),
+              2: pw.FlexColumnWidth(1),
+              3: pw.FixedColumnWidth(70),
+            },
+            rightAlignedColumns: const {3},
+            highlightLastRow: true,
+          ),
+        ],
+        if (closures.isNotEmpty) ...[
+          pw.SizedBox(height: 18),
+          _pdfTableSectionTitle('Resumen por Cada Cierre'),
+          pw.SizedBox(height: 8),
+          _pdfStyledTable(
+            headers: const [
+              'Cierre #',
+              'Fecha',
+              'Órdenes',
+              'Efectivo',
+              'Transferencia',
+              'Gastos',
+              'Balance Neto',
+              'Notas',
+            ],
+            rows: _pdfClosureRows(closures),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(40),
+              1: pw.FixedColumnWidth(54),
+              2: pw.FixedColumnWidth(36),
+              3: pw.FixedColumnWidth(48),
+              4: pw.FixedColumnWidth(55),
+              5: pw.FixedColumnWidth(46),
+              6: pw.FixedColumnWidth(54),
+              7: pw.FlexColumnWidth(1),
+            },
+            rightAlignedColumns: const {2, 3, 4, 5, 6},
+            highlightLastRow: true,
+          ),
+        ],
+      ],
+    ),
+  );
+
+  return document.save();
+}
+
 class CashClosingScreen extends StatefulWidget {
   const CashClosingScreen({super.key});
 
@@ -570,6 +895,23 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     });
   }
 
+  Future<void> _exportActivePdf() async {
+    if (_paidOrders.isEmpty) return;
+
+    await _runReportAction(() async {
+      final orders = await _fetchOrdersWithItems(
+        _paidOrders.map((order) => order['id']).toList(),
+      );
+      await _exportCompletePdfReport(
+        orders: orders,
+        cutoff: DateTime.now(),
+        expenses: _expensesTotal,
+        expensesList: _openExpenses,
+        title: 'Cierre de Caja Activo',
+      );
+    });
+  }
+
   Future<void> _closeCashRegister() async {
     final user = _supabase.auth.currentUser;
     if (user == null) {
@@ -691,6 +1033,11 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
               icon: const Icon(Icons.table_view, size: 18),
               label: const Text('Excel'),
             ),
+            TextButton.icon(
+              onPressed: () => Navigator.pop(ctx, 'pdf'),
+              icon: const Icon(Icons.picture_as_pdf, size: 18),
+              label: const Text('Reporte PDF'),
+            ),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.green.shade600,
@@ -723,6 +1070,18 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
           await _exportExcelCsv(
             orders: orders,
             cutoff: DateTime.now(),
+            expenses: closedExpenses,
+            expensesList: closedExpensesList,
+          );
+        });
+      } else if (action == 'pdf') {
+        await _runReportAction(() async {
+          final orders = await _fetchOrdersWithItems(closedOrderIds);
+          await _exportCompletePdfReport(
+            orders: orders,
+            cutoff: DateTime.now(),
+            closureId: newClosureId,
+            notes: closureNotes,
             expenses: closedExpenses,
             expensesList: closedExpensesList,
           );
@@ -913,34 +1272,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
             ),
           ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.green.shade700,
-                  side: BorderSide(color: Colors.green.shade400),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                onPressed: _paidOrders.isEmpty ? null : _shareActiveSummary,
-                icon: const Icon(Icons.chat),
-                label: const Text('Resumen WhatsApp'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.teal.shade700,
-                  side: BorderSide(color: Colors.teal.shade400),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-                onPressed: _paidOrders.isEmpty ? null : _exportActiveCsv,
-                icon: const Icon(Icons.table_view),
-                label: const Text('Detalle Excel'),
-              ),
-            ),
-          ],
+        _ClosingReportButtons(
+          onWhatsApp: _paidOrders.isEmpty ? null : _shareActiveSummary,
+          onExcel: _paidOrders.isEmpty ? null : _exportActiveCsv,
+          onPdf: _paidOrders.isEmpty ? null : _exportActivePdf,
         ),
         const SizedBox(height: 24),
         const Text(
@@ -1381,7 +1716,16 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
 
   bool _loading = true;
   String? _error;
+  String _selectedRange = 'Todo el historial';
   List<Map<String, dynamic>> _closures = [];
+
+  List<Map<String, dynamic>> get _filteredClosures {
+    final range = _dateRangeForOption(_selectedRange);
+    if (range == null) return _closures;
+    return _closures
+        .where((closure) => _closureInRange(closure, range))
+        .toList();
+  }
 
   @override
   void initState() {
@@ -1432,28 +1776,17 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
   }
 
   Future<void> _shareAllHistoryWhatsApp() async {
-    if (_closures.isEmpty) return;
+    final closures = _filteredClosures;
+    if (closures.isEmpty) return;
 
     await _runReportAction(() async {
-      final totals = _HistoryTotals.fromClosures(_closures);
-
-      DateTime? oldest;
-      DateTime? newest;
-      for (final closure in _closures) {
-        final date = _parseDate(closure['closure_date']);
-        if (date == null) continue;
-        if (oldest == null || date.isBefore(oldest)) oldest = date;
-        if (newest == null || date.isAfter(newest)) newest = date;
-      }
-
-      final rangeLabel = oldest != null && newest != null
-          ? '${_shortDate(oldest)} al ${_shortDate(newest)}'
-          : 'Sin fechas registradas';
+      final totals = _HistoryTotals.fromClosures(closures);
+      final rangeLabel = _closureDateRangeLabel(closures);
 
       final buffer = StringBuffer()
         ..writeln('*📊 HISTORIAL CONSOLIDADO DE CAJA - K\'OTEMAL*')
         ..writeln()
-        ..writeln('📅 Rango de fechas: $rangeLabel')
+        ..writeln('📅 Período: $_selectedRange ($rangeLabel)')
         ..writeln(
           '🧾 Total de cierres: ${totals.closures} | '
           'Total de órdenes: ${totals.orders}',
@@ -1474,7 +1807,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
         ..writeln()
         ..writeln('*Desglose por corte:*');
 
-      for (final closure in _closures) {
+      for (final closure in closures) {
         final date = _parseDate(closure['closure_date']);
         final dateLabel = date != null
             ? _shortDate(date)
@@ -1502,9 +1835,11 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
   }
 
   Future<void> _exportAllHistoryExcelCsv() async {
-    if (_closures.isEmpty) return;
+    final closures = _filteredClosures;
+    if (closures.isEmpty) return;
 
     await _runReportAction(() async {
+      final closureIds = closures.map((closure) => closure['id']).toList();
       final data = await _supabase
           .from('orders')
           .select(
@@ -1512,12 +1847,12 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
             'payment_method, total, '
             'order_items(quantity, unit_price, notes, products(name))',
           )
-          .not('closure_id', 'is', null)
+          .inFilter('closure_id', closureIds)
           .order('closure_id', ascending: true)
           .order('id', ascending: true);
 
       final orders = (data as List).cast<Map<String, dynamic>>();
-      final totals = _HistoryTotals.fromClosures(_closures);
+      final totals = _HistoryTotals.fromClosures(closures);
 
       final buffer = StringBuffer('\uFEFF');
       buffer.writeln(
@@ -1525,7 +1860,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
         'Transferencia_Q,Total_Q,Gastos_Q,Balance_Neto_Q,Notas',
       );
 
-      for (final closure in _closures) {
+      for (final closure in closures) {
         final date = _parseDate(closure['closure_date']);
         final total = (closure['total_revenue'] as num?)?.toDouble() ?? 0;
         final expenses = (closure['total_expenses'] as num?)?.toDouble() ?? 0;
@@ -1652,6 +1987,63 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
     });
   }
 
+  Future<void> _exportAllHistoryPdf() async {
+    final closures = _filteredClosures;
+    if (closures.isEmpty) return;
+
+    await _runReportAction(() async {
+      final closureIds = closures.map((closure) => closure['id']).toList();
+      final results = await Future.wait([
+        _supabase
+            .from('orders')
+            .select(
+              'id, closure_id, total, payment_method, paid_at, created_at, '
+              'delivery_type, customer_phone, '
+              'order_items(quantity, unit_price, notes, products(name))',
+            )
+            .inFilter('closure_id', closureIds)
+            .order('closure_id', ascending: true)
+            .order('id', ascending: true),
+        _supabase
+            .from('expenses')
+            .select(
+              'id, closure_id, amount, payment_method, category, description, '
+              'created_at, registered_by_name',
+            )
+            .inFilter('closure_id', closureIds)
+            .order('created_at', ascending: true),
+      ]);
+
+      final orders = (results[0] as List).cast<Map<String, dynamic>>();
+      final expenses = (results[1] as List).cast<Map<String, dynamic>>();
+      final totals = _HistoryTotals.fromClosures(closures);
+      final orderStats = _ReportStats.fromOrders(orders);
+      final stats = _ReportStats(
+        totalOrders: totals.orders,
+        cash: totals.cash,
+        transfer: totals.transfer,
+        localCount: orderStats.localCount,
+        localTotal: orderStats.localTotal,
+        takeawayCount: orderStats.takeawayCount,
+        takeawayTotal: orderStats.takeawayTotal,
+        deliveryCount: orderStats.deliveryCount,
+        deliveryTotal: orderStats.deliveryTotal,
+      );
+      final rangeLabel = _closureDateRangeLabel(closures);
+
+      await _exportCompletePdfReport(
+        orders: orders,
+        cutoff: DateTime.now(),
+        stats: stats,
+        expenses: totals.expenses,
+        expensesList: expenses,
+        title: 'Historial Consolidado ($rangeLabel)',
+        periodLabel: _selectedRange,
+        closures: closures,
+      );
+    });
+  }
+
   Future<void> _openClosureDetail(Map<String, dynamic> closure) async {
     final reopened = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -1767,31 +2159,77 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
   }
 
   Widget _buildHistoryContent() {
-    final totals = _HistoryTotals.fromClosures(_closures);
+    final closures = _filteredClosures;
+    final totals = _HistoryTotals.fromClosures(closures);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _buildRangeSelector(),
+        const SizedBox(height: 12),
         _buildAccumulatedCard(totals),
         const SizedBox(height: 16),
-        if (_closures.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
+        if (closures.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
             child: Center(
               child: Text(
-                'Aún no hay cierres registrados.',
-                style: TextStyle(color: Colors.grey),
+                _closures.isEmpty
+                    ? 'Aún no hay cierres registrados.'
+                    : 'No hay cierres en $_selectedRange.',
+                style: const TextStyle(color: Colors.grey),
               ),
             ),
           )
         else
-          ..._closures.map(
+          ...closures.map(
             (closure) => Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: _buildClosureCard(closure),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildRangeSelector() {
+    return Card(
+      color: Colors.white,
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: _rangeOptions.map((range) {
+            final selected = range == _selectedRange;
+            return ChoiceChip(
+              label: Text(range),
+              selected: selected,
+              selectedColor: Colors.deepPurple.shade100,
+              backgroundColor: Colors.grey.shade100,
+              labelStyle: TextStyle(
+                color: selected ? Colors.deepPurple.shade800 : Colors.black87,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                fontSize: 13,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(
+                  color:
+                      selected ? Colors.deepPurple.shade300 : Colors.transparent,
+                ),
+              ),
+              onSelected: (_) {
+                if (_selectedRange == range) return;
+                setState(() => _selectedRange = range);
+              },
+            );
+          }).toList(),
+        ),
+      ),
     );
   }
 
@@ -1846,36 +2284,14 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
               bold: true,
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.green.shade700,
-                      side: BorderSide(color: Colors.green.shade400),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    onPressed:
-                        _closures.isEmpty ? null : _shareAllHistoryWhatsApp,
-                    icon: const Icon(Icons.chat),
-                    label: const Text('Resumen WhatsApp'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.teal.shade700,
-                      side: BorderSide(color: Colors.teal.shade400),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    onPressed:
-                        _closures.isEmpty ? null : _exportAllHistoryExcelCsv,
-                    icon: const Icon(Icons.table_view),
-                    label: const Text('Detalle Excel'),
-                  ),
-                ),
-              ],
+            _ClosingReportButtons(
+              onWhatsApp: _filteredClosures.isEmpty
+                  ? null
+                  : _shareAllHistoryWhatsApp,
+              onExcel: _filteredClosures.isEmpty
+                  ? null
+                  : _exportAllHistoryExcelCsv,
+              onPdf: _filteredClosures.isEmpty ? null : _exportAllHistoryPdf,
             ),
           ],
         ),
@@ -2113,6 +2529,22 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     );
   }
 
+  Future<void> _exportPdf() async {
+    final totalExpenses =
+        (widget.closure['total_expenses'] as num?)?.toDouble() ?? 0;
+    await _runReportAction(
+      () => _exportCompletePdfReport(
+        orders: _orders,
+        cutoff: _cutoff,
+        closureId: widget.closure['id'],
+        notes: widget.closure['notes']?.toString(),
+        stats: _stats,
+        expenses: totalExpenses,
+        expensesList: _expenses,
+      ),
+    );
+  }
+
   Future<void> _reopen() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -2245,6 +2677,20 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
             onPressed: _exportCsv,
             icon: const Icon(Icons.table_view),
             label: const Text('Exportar Detalle Excel'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.secondary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: _exportPdf,
+            icon: const Icon(Icons.picture_as_pdf),
+            label: const Text('Exportar Reporte PDF'),
           ),
         ),
         const SizedBox(height: 16),
@@ -2583,6 +3029,597 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _PdfProductSale {
+  const _PdfProductSale({
+    required this.name,
+    required this.quantity,
+    required this.revenue,
+  });
+
+  final String name;
+  final int quantity;
+  final double revenue;
+}
+
+List<_PdfProductSale> _pdfTopProducts(List<Map<String, dynamic>> orders) {
+  final sales = <String, _PdfProductSale>{};
+
+  for (final order in orders) {
+    final rawItems = order['order_items'];
+    if (rawItems is! List) continue;
+    for (final raw in rawItems) {
+      if (raw is! Map) continue;
+      final product = raw['products'];
+      final name = product is Map
+          ? product['name']?.toString() ?? 'Producto'
+          : 'Producto';
+      final quantity = (raw['quantity'] as num?)?.toInt() ?? 1;
+      final unitPrice = (raw['unit_price'] as num?)?.toDouble() ?? 0;
+      final previous = sales[name];
+      sales[name] = _PdfProductSale(
+        name: name,
+        quantity: (previous?.quantity ?? 0) + quantity,
+        revenue: (previous?.revenue ?? 0) + quantity * unitPrice,
+      );
+    }
+  }
+
+  final result = sales.values.toList()
+    ..sort((a, b) {
+      final byQuantity = b.quantity.compareTo(a.quantity);
+      return byQuantity != 0 ? byQuantity : b.revenue.compareTo(a.revenue);
+    });
+  return result.take(5).toList();
+}
+
+List<List<String>> _pdfOrderRows(
+  List<Map<String, dynamic>> orders, {
+  required bool includeClosureId,
+}) {
+  final rows = <List<String>>[];
+
+  for (final order in orders) {
+    final orderTotal = (order['total'] as num?)?.toDouble() ?? 0;
+    final paidAt = _parseDate(order['paid_at'] ?? order['created_at']);
+    final rawItems = order['order_items'];
+    final items = rawItems is List ? rawItems : const [];
+
+    if (items.isEmpty) {
+      rows.add([
+        if (includeClosureId) '${order['closure_id'] ?? ''}',
+        '#${order['id']}',
+        _pdfDateTime(paidAt),
+        _deliveryLabel(order['delivery_type']),
+        _paymentLabel(order['payment_method']),
+        '',
+        'Sin platillos',
+        '',
+        '',
+        '',
+        Formatters.currency(orderTotal),
+      ]);
+      continue;
+    }
+
+    for (var i = 0; i < items.length; i++) {
+      final raw = items[i];
+      final item = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      final product = item['products'];
+      final productName = product is Map
+          ? product['name']?.toString() ?? 'Producto'
+          : 'Producto';
+      final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
+      final unitPrice = (item['unit_price'] as num?)?.toDouble() ?? 0;
+      final notes = _parseItemNotesForCsv(item['notes']?.toString());
+      final sinExtras = [
+        if (notes.sin.isNotEmpty) 'Sin: ${notes.sin}',
+        if (notes.extras.isNotEmpty) 'Extras: ${notes.extras}',
+      ].join('\n');
+
+      rows.add([
+        if (includeClosureId) '${order['closure_id'] ?? ''}',
+        '#${order['id']}',
+        i == 0 ? _pdfDateTime(paidAt) : '',
+        i == 0 ? _deliveryLabel(order['delivery_type']) : '',
+        i == 0 ? _paymentLabel(order['payment_method']) : '',
+        '$quantity',
+        productName,
+        sinExtras,
+        Formatters.currency(unitPrice),
+        Formatters.currency(quantity * unitPrice),
+        i == 0 ? Formatters.currency(orderTotal) : '',
+      ]);
+    }
+  }
+
+  return rows;
+}
+
+List<List<String>> _pdfClosureRows(List<Map<String, dynamic>> closures) {
+  final totals = _HistoryTotals.fromClosures(closures);
+  return [
+    ...closures.map((closure) {
+      final date = _parseDate(closure['closure_date']);
+      final revenue = (closure['total_revenue'] as num?)?.toDouble() ?? 0;
+      final expenses = (closure['total_expenses'] as num?)?.toDouble() ?? 0;
+      return [
+        '${closure['id']}',
+        date != null ? _shortDate(date) : '',
+        '${(closure['total_orders'] as num?)?.toInt() ?? 0}',
+        Formatters.currency(
+          (closure['total_cash'] as num?)?.toDouble() ?? 0,
+        ),
+        Formatters.currency(
+          (closure['total_transfer'] as num?)?.toDouble() ?? 0,
+        ),
+        Formatters.currency(expenses),
+        Formatters.currency(revenue - expenses),
+        closure['notes']?.toString() ?? '',
+      ];
+    }),
+    [
+      'TOTAL',
+      '',
+      '${totals.orders}',
+      Formatters.currency(totals.cash),
+      Formatters.currency(totals.transfer),
+      Formatters.currency(totals.expenses),
+      Formatters.currency(totals.netRevenue),
+      '${totals.closures} cierre(s)',
+    ],
+  ];
+}
+
+String _pdfDateTime(DateTime? value) =>
+    value == null ? '' : Formatters.dateTime(value);
+
+double _pdfRatio(num value, num total) {
+  if (total == 0) return 0;
+  final ratio = value / total;
+  if (!ratio.isFinite) return 0;
+  return ratio.clamp(0.0, 1.0);
+}
+
+String _pdfPercent(num value, num total) {
+  if (total == 0) return '0.0%';
+  return '${((value / total) * 100).toStringAsFixed(1)}%';
+}
+
+pw.Widget _pdfReportHeader({
+  required String title,
+  required DateTime generatedAt,
+  String? periodLabel,
+}) {
+  final subtitle = periodLabel?.trim() ?? '';
+  return pw.Container(
+    width: double.infinity,
+    padding: const pw.EdgeInsets.all(14),
+    decoration: pw.BoxDecoration(
+      color: PdfColor.fromHex('#4B2618'),
+      borderRadius: pw.BorderRadius.circular(8),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              'K\'OTEMAL',
+              style: pw.TextStyle(
+                fontSize: 22,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromHex('#FFFFFF'),
+              ),
+            ),
+            pw.Text(
+              'REPORTE DE CIERRE',
+              style: pw.TextStyle(
+                fontSize: 9,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColor.fromHex('#FAF6F1'),
+              ),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 8),
+        pw.Text(
+          title,
+          style: pw.TextStyle(
+            fontSize: 15,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColor.fromHex('#FFFFFF'),
+          ),
+        ),
+        if (subtitle.isNotEmpty) ...[
+          pw.SizedBox(height: 3),
+          pw.Text(
+            subtitle,
+            style: pw.TextStyle(
+              fontSize: 9,
+              color: PdfColor.fromHex('#FAF6F1'),
+            ),
+          ),
+        ],
+        pw.SizedBox(height: 4),
+        pw.Text(
+          'Generado: ${Formatters.dateTime(generatedAt)}',
+          style: pw.TextStyle(
+            fontSize: 8,
+            color: PdfColor.fromHex('#FAF6F1'),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _pdfKpiRow({
+  required _ReportStats stats,
+  required double expenses,
+}) {
+  return pw.Row(
+    children: [
+      pw.Expanded(
+        child: _pdfKpiCard(
+          label: 'Total Recaudado (Q)',
+          value: Formatters.currency(stats.revenue),
+          color: PdfColor.fromHex('#2E7D32'),
+        ),
+      ),
+      pw.SizedBox(width: 6),
+      pw.Expanded(
+        child: _pdfKpiCard(
+          label: 'Gastos (-Q)',
+          value: '-${Formatters.currency(expenses)}',
+          color: PdfColor.fromHex('#B3261E'),
+        ),
+      ),
+      pw.SizedBox(width: 6),
+      pw.Expanded(
+        child: _pdfKpiCard(
+          label: 'Balance Neto (Q)',
+          value: Formatters.currency(stats.revenue - expenses),
+          color: PdfColor.fromHex('#1B5E20'),
+        ),
+      ),
+      pw.SizedBox(width: 6),
+      pw.Expanded(
+        child: _pdfKpiCard(
+          label: 'Total Órdenes',
+          value: '${stats.totalOrders}',
+          color: PdfColor.fromHex('#C25229'),
+        ),
+      ),
+    ],
+  );
+}
+
+pw.Widget _pdfKpiCard({
+  required String label,
+  required String value,
+  required PdfColor color,
+}) {
+  return pw.Container(
+    height: 62,
+    padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+    decoration: pw.BoxDecoration(
+      color: PdfColor.fromHex('#FAF6F1'),
+      border: pw.Border.all(color: PdfColor.fromHex('#E0D6CC')),
+      borderRadius: pw.BorderRadius.circular(6),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        pw.Text(
+          label,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(fontSize: 7, color: color),
+        ),
+        pw.Spacer(),
+        pw.Text(
+          value,
+          textAlign: pw.TextAlign.center,
+          style: pw.TextStyle(
+            fontSize: 12,
+            fontWeight: pw.FontWeight.bold,
+            color: color,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _pdfChartTitle(String title) {
+  return pw.Padding(
+    padding: const pw.EdgeInsets.only(bottom: 7),
+    child: pw.Text(
+      title,
+      style: pw.TextStyle(
+        fontSize: 11,
+        fontWeight: pw.FontWeight.bold,
+        color: PdfColor.fromHex('#4B2618'),
+      ),
+    ),
+  );
+}
+
+pw.Widget _pdfBarRow({
+  required String label,
+  required String valueText,
+  required String secondaryText,
+  required double ratio,
+  required PdfColor color,
+  double labelWidth = 88,
+  double barWidth = 210,
+}) {
+  final normalized = ratio.clamp(0.0, 1.0);
+  return pw.Padding(
+    padding: const pw.EdgeInsets.only(bottom: 7),
+    child: pw.Row(
+      children: [
+        pw.SizedBox(
+          width: labelWidth,
+          child: pw.Text(
+            label,
+            style: pw.TextStyle(fontSize: 8, color: PdfColor.fromHex('#4B2618')),
+          ),
+        ),
+        pw.SizedBox(width: 5),
+        pw.Stack(
+          children: [
+            pw.Container(
+              width: barWidth,
+              height: 10,
+              decoration: pw.BoxDecoration(
+                color: PdfColor.fromHex('#F3ECE4'),
+                borderRadius: pw.BorderRadius.circular(3),
+              ),
+            ),
+            pw.Container(
+              width: barWidth * normalized,
+              height: 10,
+              decoration: pw.BoxDecoration(
+                color: color,
+                borderRadius: pw.BorderRadius.circular(3),
+              ),
+            ),
+          ],
+        ),
+        pw.SizedBox(width: 7),
+        pw.SizedBox(
+          width: 66,
+          child: pw.Text(
+            valueText,
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(
+              fontSize: 8,
+              fontWeight: pw.FontWeight.bold,
+              color: PdfColor.fromHex('#4B2618'),
+            ),
+          ),
+        ),
+        pw.SizedBox(width: 5),
+        pw.SizedBox(
+          width: 45,
+          child: pw.Text(
+            secondaryText,
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(fontSize: 7, color: color),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _pdfTableSectionTitle(String title) {
+  return pw.Container(
+    width: double.infinity,
+    padding: const pw.EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+    decoration: pw.BoxDecoration(
+      color: PdfColor.fromHex('#C25229'),
+      borderRadius: pw.BorderRadius.circular(4),
+    ),
+    child: pw.Text(
+      title,
+      style: pw.TextStyle(
+        fontSize: 10,
+        fontWeight: pw.FontWeight.bold,
+        color: PdfColor.fromHex('#FFFFFF'),
+      ),
+    ),
+  );
+}
+
+pw.Widget _pdfEmptyText(String text) {
+  return pw.Padding(
+    padding: const pw.EdgeInsets.all(12),
+    child: pw.Text(
+      text,
+      style: pw.TextStyle(fontSize: 9, color: PdfColor.fromHex('#616161')),
+    ),
+  );
+}
+
+Map<int, pw.TableColumnWidth> _pdfOrderColumnWidths(bool includeClosureId) {
+  final offset = includeClosureId ? 1 : 0;
+  return {
+    if (includeClosureId) 0: const pw.FixedColumnWidth(38),
+    offset: const pw.FixedColumnWidth(40),
+    1 + offset: const pw.FixedColumnWidth(64),
+    2 + offset: const pw.FixedColumnWidth(46),
+    3 + offset: const pw.FixedColumnWidth(46),
+    4 + offset: const pw.FixedColumnWidth(25),
+    5 + offset: const pw.FlexColumnWidth(1.2),
+    6 + offset: const pw.FlexColumnWidth(1.4),
+    7 + offset: const pw.FixedColumnWidth(42),
+    8 + offset: const pw.FixedColumnWidth(44),
+    9 + offset: const pw.FixedColumnWidth(47),
+  };
+}
+
+pw.Widget _pdfStyledTable({
+  required List<String> headers,
+  required List<List<String>> rows,
+  required Map<int, pw.TableColumnWidth> columnWidths,
+  Set<int> rightAlignedColumns = const {},
+  bool highlightLastRow = false,
+}) {
+  final borderColor = PdfColor.fromHex('#E0D6CC');
+  return pw.Table(
+    border: pw.TableBorder.all(color: borderColor, width: 0.35),
+    columnWidths: columnWidths,
+    children: [
+      pw.TableRow(
+        decoration: pw.BoxDecoration(color: PdfColor.fromHex('#C25229')),
+        children: [
+          for (final header in headers)
+            _pdfTableCell(
+              header,
+              color: PdfColor.fromHex('#FFFFFF'),
+              bold: true,
+              align: pw.TextAlign.center,
+            ),
+        ],
+      ),
+      for (var index = 0; index < rows.length; index++)
+        pw.TableRow(
+          decoration: pw.BoxDecoration(
+            color: highlightLastRow && index == rows.length - 1
+                ? PdfColor.fromHex('#E8F5E9')
+                : index.isEven
+                    ? PdfColor.fromHex('#FFFFFF')
+                    : PdfColor.fromHex('#FAF6F1'),
+          ),
+          children: [
+            for (var column = 0; column < headers.length; column++)
+              _pdfTableCell(
+                column < rows[index].length ? rows[index][column] : '',
+                color: highlightLastRow && index == rows.length - 1
+                    ? PdfColor.fromHex('#1B5E20')
+                    : PdfColor.fromHex('#4B2618'),
+                bold: highlightLastRow && index == rows.length - 1,
+                align: rightAlignedColumns.contains(column)
+                    ? pw.TextAlign.right
+                    : pw.TextAlign.left,
+              ),
+          ],
+        ),
+    ],
+  );
+}
+
+pw.Widget _pdfTableCell(
+  String text, {
+  required PdfColor color,
+  required bool bold,
+  required pw.TextAlign align,
+}) {
+  return pw.Padding(
+    padding: const pw.EdgeInsets.symmetric(horizontal: 2.5, vertical: 3.5),
+    child: pw.Text(
+      text,
+      textAlign: align,
+      style: pw.TextStyle(
+        fontSize: 6.4,
+        color: color,
+        fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+      ),
+    ),
+  );
+}
+
+class _ClosingReportButtons extends StatelessWidget {
+  const _ClosingReportButtons({
+    required this.onWhatsApp,
+    required this.onExcel,
+    required this.onPdf,
+  });
+
+  final VoidCallback? onWhatsApp;
+  final VoidCallback? onExcel;
+  final VoidCallback? onPdf;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 620;
+        final whatsapp = _buildButton(
+          label: 'Resumen WhatsApp',
+          icon: Icons.chat,
+          foreground: Colors.green.shade700,
+          border: Colors.green.shade400,
+          onPressed: onWhatsApp,
+        );
+        final excel = _buildButton(
+          label: 'Detalle Excel',
+          icon: Icons.table_view,
+          foreground: Colors.teal.shade700,
+          border: Colors.teal.shade400,
+          onPressed: onExcel,
+        );
+        final pdf = _buildButton(
+          label: 'Reporte PDF',
+          icon: Icons.picture_as_pdf,
+          foreground: AppColors.secondary,
+          border: AppColors.secondary,
+          onPressed: onPdf,
+        );
+
+        if (wide) {
+          return Row(
+            children: [
+              Expanded(child: whatsapp),
+              const SizedBox(width: 12),
+              Expanded(child: excel),
+              const SizedBox(width: 12),
+              Expanded(child: pdf),
+            ],
+          );
+        }
+
+        return Column(
+          children: [
+            Row(
+              children: [
+                Expanded(child: whatsapp),
+                const SizedBox(width: 12),
+                Expanded(child: excel),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(width: double.infinity, child: pdf),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildButton({
+    required String label,
+    required IconData icon,
+    required Color foreground,
+    required Color border,
+    required VoidCallback? onPressed,
+  }) {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: foreground,
+        side: BorderSide(color: border),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
     );
   }
 }
