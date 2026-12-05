@@ -19,6 +19,7 @@ import '../../../core/utils/image_focus_helper.dart';
 import '../../../core/models/reward_tier.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/order_background_monitor.dart';
+import '../../../core/utils/formatters.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
 
 class MenuScreen extends ConsumerStatefulWidget {
@@ -141,8 +142,11 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     final bool isGuest = currentUser == null;
 
     final now = DateTime.now();
-    final startOfDayIso =
-        DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    final startOfDayIso = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).toUtc().toIso8601String();
 
     List<int> guestOrderIds = [];
     if (isGuest) {
@@ -181,17 +185,21 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         // Solo pedidos realizados hoy, según si está autenticado o es invitado
         final ordersFuture = isGuest
             ? Supabase.instance.client
-                .from('orders')
-                .select('id, total, status, delivery_type, created_at, customer_name')
-                .inFilter('id', guestOrderIds)
-                .gte('created_at', startOfDayIso)
-                .order('id', ascending: false)
+                  .from('orders')
+                  .select(
+                    'id, total, status, delivery_type, created_at, customer_name, estimated_ready_at',
+                  )
+                  .inFilter('id', guestOrderIds)
+                  .gte('created_at', startOfDayIso)
+                  .order('id', ascending: false)
             : Supabase.instance.client
-                .from('orders')
-                .select('id, total, status, delivery_type, created_at, customer_name')
-                .eq('customer_id', currentUser.id)
-                .gte('created_at', startOfDayIso)
-                .order('id', ascending: false);
+                  .from('orders')
+                  .select(
+                    'id, total, status, delivery_type, created_at, customer_name, estimated_ready_at',
+                  )
+                  .eq('customer_id', currentUser.id)
+                  .gte('created_at', startOfDayIso)
+                  .order('id', ascending: false);
 
         return Container(
           height: MediaQuery.of(ctx).size.height * 0.72,
@@ -204,7 +212,10 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                 children: [
                   Text(
                     isGuest ? 'Pedidos de Hoy (Invitado)' : 'Pedidos de Hoy',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -286,7 +297,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                         final total = ord['total'];
                         final rawStatus =
                             ord['status']?.toString().trim().toLowerCase() ??
-                                'pendiente';
+                            'pendiente';
                         final st = rawStatus.toUpperCase();
                         final type = ord['delivery_type'] ?? 'domicilio';
                         final customerName =
@@ -299,6 +310,13 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                           modeLabel,
                           'Q$total',
                         ].join(' • ');
+                        final estimatedReadyAt = DateTime.tryParse(
+                          ord['estimated_ready_at']?.toString() ?? '',
+                        );
+                        final statusLabel =
+                            rawStatus != 'entregado' && estimatedReadyAt != null
+                            ? '$st · Est. ${Formatters.time12h(estimatedReadyAt)}'
+                            : st;
 
                         return ListTile(
                           leading: CircleAvatar(
@@ -307,8 +325,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                               type == 'domicilio'
                                   ? Icons.delivery_dining
                                   : (type == 'local'
-                                      ? Icons.table_restaurant
-                                      : Icons.takeout_dining),
+                                        ? Icons.table_restaurant
+                                        : Icons.takeout_dining),
                               color: AppColors.secondary,
                             ),
                           ),
@@ -322,7 +340,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _buildStatusBadge(st, rawStatus),
+                              _buildStatusBadge(statusLabel, rawStatus),
                               const SizedBox(width: 8),
                               const Icon(Icons.arrow_forward_ios, size: 14),
                             ],
@@ -332,7 +350,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => OrderTrackingScreen(orderId: id),
+                                builder: (_) =>
+                                    OrderTrackingScreen(orderId: id),
                               ),
                             );
                           },
@@ -410,10 +429,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                 const Expanded(
                   child: Text(
                     'Atender cliente en mostrador',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
                 Icon(
@@ -433,9 +449,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.amber.shade100,
-        border: Border(
-          bottom: BorderSide(color: Colors.amber.shade400),
-        ),
+        border: Border(bottom: BorderSide(color: Colors.amber.shade400)),
       ),
       child: Row(
         children: [
@@ -496,7 +510,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     final canViewAnalytics = isAdmin || modules.contains('estadisticas');
     final canManageMenu = isAdmin || modules.contains('menu');
 
-    final showAdminHub = canViewKitchen ||
+    final showAdminHub =
+        canViewKitchen ||
         canViewDriver ||
         canViewCashClosing ||
         canViewExpenses ||
@@ -579,8 +594,10 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       ),
                     );
                   },
-                  icon: Icon(Icons.dashboard_customize,
-                      size: isCompact ? 18 : 20),
+                  icon: Icon(
+                    Icons.dashboard_customize,
+                    size: isCompact ? 18 : 20,
+                  ),
                   label: Text(
                     'Panel',
                     style: TextStyle(
@@ -628,66 +645,71 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
             if (isPosStaff) _buildPosModeBanner(context, ref),
             Expanded(
               child: menuAsync.when(
-                loading: () =>
-                    const Center(child: CircularProgressIndicator()),
+                loading: () => const Center(child: CircularProgressIndicator()),
                 error: (err, stack) => Center(child: Text('Error: $err')),
                 data: (products) {
-            return Column(
-              children: [
-                if (showPointsBanner)
-                  _buildPointsBanner(context, userPoints, bestReward),
-                Expanded(
-                  child: TabBarView(
+                  return Column(
                     children: [
-                      _ProductList(
-                        products: products
-                            .where((p) => p.category
-                                .trim()
-                                .toLowerCase()
-                                .contains('comida'))
-                            .toList(),
-                        canManageMenu: canManageMenu,
-                        onRefresh: () => ref.invalidate(menuListProvider),
-                        maxRewardDiscount: showPointsBanner
-                            ? bestReward.discountAmount
-                            : null,
-                      ),
-                      _ProductList(
-                        products: products
-                            .where((p) => p.category
-                                .trim()
-                                .toLowerCase()
-                                .contains('bebida'))
-                            .toList(),
-                        canManageMenu: canManageMenu,
-                        onRefresh: () => ref.invalidate(menuListProvider),
-                        maxRewardDiscount: showPointsBanner
-                            ? bestReward.discountAmount
-                            : null,
-                      ),
-                      _ProductList(
-                        products: products
-                            .where((p) => p.category
-                                .trim()
-                                .toLowerCase()
-                                .contains('postre'))
-                            .toList(),
-                        canManageMenu: canManageMenu,
-                        onRefresh: () => ref.invalidate(menuListProvider),
-                        maxRewardDiscount: showPointsBanner
-                            ? bestReward.discountAmount
-                            : null,
+                      if (showPointsBanner)
+                        _buildPointsBanner(context, userPoints, bestReward),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            _ProductList(
+                              products: products
+                                  .where(
+                                    (p) => p.category
+                                        .trim()
+                                        .toLowerCase()
+                                        .contains('comida'),
+                                  )
+                                  .toList(),
+                              canManageMenu: canManageMenu,
+                              onRefresh: () => ref.invalidate(menuListProvider),
+                              maxRewardDiscount: showPointsBanner
+                                  ? bestReward.discountAmount
+                                  : null,
+                            ),
+                            _ProductList(
+                              products: products
+                                  .where(
+                                    (p) => p.category
+                                        .trim()
+                                        .toLowerCase()
+                                        .contains('bebida'),
+                                  )
+                                  .toList(),
+                              canManageMenu: canManageMenu,
+                              onRefresh: () => ref.invalidate(menuListProvider),
+                              maxRewardDiscount: showPointsBanner
+                                  ? bestReward.discountAmount
+                                  : null,
+                            ),
+                            _ProductList(
+                              products: products
+                                  .where(
+                                    (p) => p.category
+                                        .trim()
+                                        .toLowerCase()
+                                        .contains('postre'),
+                                  )
+                                  .toList(),
+                              canManageMenu: canManageMenu,
+                              onRefresh: () => ref.invalidate(menuListProvider),
+                              maxRewardDiscount: showPointsBanner
+                                  ? bestReward.discountAmount
+                                  : null,
+                            ),
+                          ],
+                        ),
                       ),
                     ],
-                  ),
-                ),
-                  ],
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
         bottomNavigationBar: _TodayOrdersBanner(
           key: ValueKey(currentUser?.id ?? 'guest'),
           userId: currentUser?.id,
@@ -706,9 +728,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       onPressed: () async {
                         await Navigator.push(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => const CartScreen(),
-                          ),
+                          MaterialPageRoute(builder: (_) => const CartScreen()),
                         );
                         ref.invalidate(userPointsProvider);
                       },
@@ -736,21 +756,21 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                 ],
               )
             : (cartCount > 0
-                ? FloatingActionButton.extended(
-                    heroTag: 'btn_cart',
-                    backgroundColor: AppColors.secondary,
-                    foregroundColor: Colors.white,
-                    onPressed: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const CartScreen()),
-                      );
-                      ref.invalidate(userPointsProvider);
-                    },
-                    icon: const Icon(Icons.shopping_bag_outlined),
-                    label: Text('Ver Carrito ($cartCount)'),
-                  )
-                : null),
+                  ? FloatingActionButton.extended(
+                      heroTag: 'btn_cart',
+                      backgroundColor: AppColors.secondary,
+                      foregroundColor: Colors.white,
+                      onPressed: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const CartScreen()),
+                        );
+                        ref.invalidate(userPointsProvider);
+                      },
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      label: Text('Ver Carrito ($cartCount)'),
+                    )
+                  : null),
       ),
     );
   }
@@ -770,11 +790,15 @@ class _ProductList extends ConsumerWidget {
   });
 
   Future<void> _handleProductTap(
-      BuildContext context, WidgetRef ref, Product item) async {
+    BuildContext context,
+    WidgetRef ref,
+    Product item,
+  ) async {
     if (!item.isAvailable) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Este producto está agotado temporalmente.')),
+          content: Text('Este producto está agotado temporalmente.'),
+        ),
       );
       return;
     }
@@ -784,18 +808,19 @@ class _ProductList extends ConsumerWidget {
     // ingredientes, agregar extras y elegir cantidad.
     final CustomizedProductResult? result =
         await showModalBottomSheet<CustomizedProductResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => FractionallySizedBox(
-        heightFactor: 0.88,
-        child: ClipRRect(
-          borderRadius:
-              const BorderRadius.vertical(top: Radius.circular(24)),
-          child: ProductCustomizationDialog(product: item),
-        ),
-      ),
-    );
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => FractionallySizedBox(
+            heightFactor: 0.88,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+              child: ProductCustomizationDialog(product: item),
+            ),
+          ),
+        );
 
     if (result != null) {
       final cartNotifier = ref.read(cartProvider.notifier);
@@ -812,7 +837,8 @@ class _ProductList extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-                '${result.quantity}x ${item.name} agregado al carrito.'),
+              '${result.quantity}x ${item.name} agregado al carrito.',
+            ),
             duration: const Duration(seconds: 1),
           ),
         );
@@ -854,22 +880,21 @@ class _ProductList extends ConsumerWidget {
               side: BorderSide(
                 color: !isAvailable
                     ? Colors.grey.shade400
-                    : (isSelected
-                        ? AppColors.secondary
-                        : AppColors.border),
+                    : (isSelected ? AppColors.secondary : AppColors.border),
                 width: isSelected ? 1.5 : 1,
               ),
             ),
             child: InkWell(
               borderRadius: BorderRadius.circular(16),
-              onTap: isAvailable ? () => _handleProductTap(context, ref, item) : null,
+              onTap: isAvailable
+                  ? () => _handleProductTap(context, ref, item)
+                  : null,
               onLongPress: canManageMenu
                   ? () async {
                       await Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) =>
-                              ProductEditScreen(product: item),
+                          builder: (_) => ProductEditScreen(product: item),
                         ),
                       );
                       onRefresh();
@@ -884,14 +909,16 @@ class _ProductList extends ConsumerWidget {
                       children: [
                         ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          child: item.imageUrl != null && item.imageUrl!.isNotEmpty
+                          child:
+                              item.imageUrl != null && item.imageUrl!.isNotEmpty
                               ? Image.network(
                                   stripImageFocus(item.imageUrl!),
                                   width: 105,
                                   height: 105,
                                   fit: BoxFit.cover,
                                   alignment: parseImageFocus(item.imageUrl),
-                                  errorBuilder: (_, _, _) => _defaultAvatar(item),
+                                  errorBuilder: (_, _, _) =>
+                                      _defaultAvatar(item),
                                 )
                               : _defaultAvatar(item),
                         ),
@@ -901,7 +928,9 @@ class _ProductList extends ConsumerWidget {
                             left: 6,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 3),
+                                horizontal: 7,
+                                vertical: 3,
+                              ),
                               decoration: BoxDecoration(
                                 color: AppColors.secondary,
                                 borderRadius: BorderRadius.circular(10),
@@ -1015,23 +1044,29 @@ class _ProductList extends ConsumerWidget {
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.bold,
-                                    color: isAvailable ? Colors.green : Colors.grey,
+                                    color: isAvailable
+                                        ? Colors.green
+                                        : Colors.grey,
                                   ),
                                 ),
                                 Row(
                                   children: [
                                     if (canManageMenu)
                                       IconButton(
-                                        icon: const Icon(Icons.edit_outlined,
-                                            size: 20, color: Colors.blueGrey),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 20,
+                                          color: Colors.blueGrey,
+                                        ),
                                         visualDensity: VisualDensity.compact,
                                         tooltip: 'Editar opciones y foto',
                                         onPressed: () async {
                                           await Navigator.push(
                                             context,
                                             MaterialPageRoute(
-                                              builder: (_) =>
-                                                  ProductEditScreen(product: item),
+                                              builder: (_) => ProductEditScreen(
+                                                product: item,
+                                              ),
                                             ),
                                           );
                                           onRefresh();
@@ -1048,37 +1083,57 @@ class _ProductList extends ConsumerWidget {
                                               : AppColors.secondary,
                                           elevation: isSelected ? 2 : 0,
                                           shape: RoundedRectangleBorder(
-                                            borderRadius:
-                                                BorderRadius.circular(10),
+                                            borderRadius: BorderRadius.circular(
+                                              10,
+                                            ),
                                           ),
                                           padding: const EdgeInsets.symmetric(
-                                              horizontal: 10, vertical: 6),
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
                                           visualDensity: VisualDensity.compact,
                                         ),
-                                        onPressed: () =>
-                                            _handleProductTap(context, ref, item),
+                                        onPressed: () => _handleProductTap(
+                                          context,
+                                          ref,
+                                          item,
+                                        ),
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Icon(isSelected ? Icons.check : Icons.add,
-                                                size: 16),
+                                            Icon(
+                                              isSelected
+                                                  ? Icons.check
+                                                  : Icons.add,
+                                              size: 16,
+                                            ),
                                             const SizedBox(width: 4),
-                                            Text(isSelected ? 'Agregar +' : 'Pedir'),
+                                            Text(
+                                              isSelected
+                                                  ? 'Agregar +'
+                                                  : 'Pedir',
+                                            ),
                                           ],
                                         ),
                                       )
                                     else
                                       Container(
                                         padding: const EdgeInsets.symmetric(
-                                            horizontal: 8, vertical: 4),
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: Colors.grey.shade300,
-                                          borderRadius: BorderRadius.circular(8),
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
                                         ),
                                         child: const Text(
                                           'No disponible',
                                           style: TextStyle(
-                                              fontSize: 11, color: Colors.black54),
+                                            fontSize: 11,
+                                            color: Colors.black54,
+                                          ),
                                         ),
                                       ),
                                   ],
@@ -1150,9 +1205,7 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
   late final Animation<double> _pulseScale = Tween<double>(
     begin: 1.0,
     end: 1.16,
-  ).animate(
-    CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-  );
+  ).animate(CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut));
 
   bool get _isGuest => widget.userId == null;
 
@@ -1229,8 +1282,11 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
 
     final client = Supabase.instance.client;
     final now = DateTime.now();
-    final startOfDayIso =
-        DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    final startOfDayIso = DateTime(
+      now.year,
+      now.month,
+      now.day,
+    ).toUtc().toIso8601String();
 
     final base = client
         .from('orders')
@@ -1291,6 +1347,19 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
     }
   }
 
+  String _statusWithEta(Map<String, dynamic> order) {
+    final status = _statusOf(order);
+    final label = _statusLabel(status);
+    final estimatedReadyAt = DateTime.tryParse(
+      order['estimated_ready_at']?.toString() ?? '',
+    );
+
+    if (status != 'entregado' && estimatedReadyAt != null) {
+      return '$label · Est. ${Formatters.time12h(estimatedReadyAt)}';
+    }
+    return label;
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeOrders = _orders.where((ord) {
@@ -1326,7 +1395,7 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
   }
 
   Widget _buildActiveBanner(List<Map<String, dynamic>> activeOrders) {
-    final firstStatus = _statusLabel(_statusOf(activeOrders.first));
+    final firstStatus = _statusWithEta(activeOrders.first);
 
     final String mainText;
     final String subtitle;
@@ -1335,9 +1404,7 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
       subtitle = 'Toca para seguir tu pedido en tiempo real';
     } else {
       mainText = 'Tienes ${activeOrders.length} pedidos hoy';
-      subtitle = activeOrders
-          .map((o) => _statusLabel(_statusOf(o)))
-          .join('  ·  ');
+      subtitle = activeOrders.map(_statusWithEta).join('  ·  ');
     }
 
     return Material(
@@ -1435,6 +1502,4 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
       ),
     );
   }
-
-
 }

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../presentation/cart_controller.dart';
 import '../../delivery/presentation/delivery_screen.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
@@ -113,7 +114,8 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     final selectedReward = ref.read(selectedRewardProvider);
 
     // En caja no se canjean puntos: el cliente del mostrador no tiene cuenta.
-    final reward = !isPosMode &&
+    final reward =
+        !isPosMode &&
             selectedReward != null &&
             subtotal >= selectedReward.minFoodSubtotal
         ? selectedReward
@@ -125,16 +127,23 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     if (cartItems.isEmpty) return;
 
     // En Modo Mostrador solo existen las modalidades presenciales.
-    final deliveryType =
-        isPosMode && _selectedDeliveryType == 'domicilio'
-            ? 'local'
-            : _selectedDeliveryType;
+    final deliveryType = isPosMode && _selectedDeliveryType == 'domicilio'
+        ? 'local'
+        : _selectedDeliveryType;
+    final totalItems = cartItems.fold<int>(
+      0,
+      (sum, item) => sum + item.quantity,
+    );
+    final estimatedReadyAt = Formatters.calculateEstimatedReadyAt(
+      totalItems: totalItems,
+      deliveryType: deliveryType,
+    );
 
-    if (deliveryType == 'local' &&
-        _tableController.text.trim().isEmpty) {
+    if (deliveryType == 'local' && _tableController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Por favor indica tu número o nombre de mesa.')),
+          content: Text('Por favor indica tu número o nombre de mesa.'),
+        ),
       );
       return;
     }
@@ -142,7 +151,9 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ingresa el nombre de quien recibe u ordena el pedido.'),
+          content: Text(
+            'Ingresa el nombre de quien recibe u ordena el pedido.',
+          ),
         ),
       );
       return;
@@ -151,7 +162,8 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     if (!isPosMode && _phoneController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Ingresa tu número de teléfono de contacto.')),
+          content: Text('Ingresa tu número de teléfono de contacto.'),
+        ),
       );
       return;
     }
@@ -166,34 +178,44 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
           : null;
       final phone = _phoneController.text.trim();
 
-      final orderResponse = await supabase.from('orders').insert({
-        // Las ventas de caja no se mezclan con el historial del cajero/admin.
-        'customer_id': isPosMode ? null : currentUser?.id,
-        'customer_name': _nameController.text.trim(),
-        'total': total,
-        'status': 'pendiente',
-        'delivery_type': deliveryType,
-        'table_number': deliveryType == 'local'
-            ? _tableController.text.trim()
-            : null,
-        'delivery_notes': _notesController.text.trim(),
-        'customer_phone':
-            (isPosMode && phone.isEmpty) ? 'Mostrador' : phone,
-        'guest_device_id': deviceId,
-        'platform': isPosMode
-            ? 'pos_local'
-            : (kIsWeb ? 'web' : defaultTargetPlatform.name),
-      }).select('id').single();
+      final orderResponse = await supabase
+          .from('orders')
+          .insert({
+            // Las ventas de caja no se mezclan con el historial del cajero/admin.
+            'customer_id': isPosMode ? null : currentUser?.id,
+            'customer_name': _nameController.text.trim(),
+            'total': total,
+            'status': 'pendiente',
+            'delivery_type': deliveryType,
+            'estimated_ready_at': estimatedReadyAt.toIso8601String(),
+            'table_number': deliveryType == 'local'
+                ? _tableController.text.trim()
+                : null,
+            'delivery_notes': _notesController.text.trim(),
+            'customer_phone': (isPosMode && phone.isEmpty)
+                ? 'Mostrador'
+                : phone,
+            'guest_device_id': deviceId,
+            'platform': isPosMode
+                ? 'pos_local'
+                : (kIsWeb ? 'web' : defaultTargetPlatform.name),
+          })
+          .select('id')
+          .single();
 
       final orderId = orderResponse['id'] as int;
 
-      final itemsToInsert = cartItems.map((item) => {
-        'order_id': orderId,
-        'product_id': item.product.id,
-        'quantity': item.quantity,
-        'unit_price': item.product.price,
-        'notes': item.notes ?? '',
-      }).toList();
+      final itemsToInsert = cartItems
+          .map(
+            (item) => {
+              'order_id': orderId,
+              'product_id': item.product.id,
+              'quantity': item.quantity,
+              'unit_price': item.product.price,
+              'notes': item.notes ?? '',
+            },
+          )
+          .toList();
 
       await supabase.from('order_items').insert(itemsToInsert);
 
@@ -204,11 +226,14 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
 
       if (reward != null && currentUser != null) {
         try {
-          await supabase.rpc('redeem_order_points', params: {
-            'p_order_id': orderId,
-            'p_points_to_redeem': reward.pointsRequired,
-            'p_food_subtotal': subtotal,
-          });
+          await supabase.rpc(
+            'redeem_order_points',
+            params: {
+              'p_order_id': orderId,
+              'p_points_to_redeem': reward.pointsRequired,
+              'p_food_subtotal': subtotal,
+            },
+          );
         } catch (e) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -254,9 +279,9 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al enviar pedido: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error al enviar pedido: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -264,9 +289,9 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
   }
 
   _DeliveryOption _optionFor(String deliveryType) => _options.firstWhere(
-        (o) => o.type == deliveryType,
-        orElse: () => _options.first,
-      );
+    (o) => o.type == deliveryType,
+    orElse: () => _options.first,
+  );
 
   String _confirmButtonLabel(String deliveryType) {
     switch (deliveryType) {
@@ -286,7 +311,8 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     final isPosMode = ref.watch(posModeProvider);
     final subtotal = ref.watch(cartTotalProvider);
     final selectedReward = ref.watch(selectedRewardProvider);
-    final appliedReward = !isPosMode &&
+    final appliedReward =
+        !isPosMode &&
             selectedReward != null &&
             subtotal >= selectedReward.minFoodSubtotal
         ? selectedReward
@@ -296,10 +322,9 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
         .toDouble();
 
     // En Modo Mostrador solo se ofrecen las modalidades presenciales.
-    final deliveryType =
-        isPosMode && _selectedDeliveryType == 'domicilio'
-            ? 'local'
-            : _selectedDeliveryType;
+    final deliveryType = isPosMode && _selectedDeliveryType == 'domicilio'
+        ? 'local'
+        : _selectedDeliveryType;
     final options = isPosMode
         ? _options.where((o) => o.type != 'domicilio').toList()
         : _options;
@@ -440,7 +465,9 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: isSelected ? baseColor.withAlpha(30) : AppColors.border.withAlpha(60),
+                color: isSelected
+                    ? baseColor.withAlpha(30)
+                    : AppColors.border.withAlpha(60),
                 borderRadius: BorderRadius.circular(14),
               ),
               alignment: Alignment.center,
@@ -516,9 +543,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
         borderSide: const BorderSide(color: AppColors.inputBorder),
         borderRadius: BorderRadius.circular(12),
       ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     );
   }
 
@@ -564,9 +589,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
               label: isPosMode
                   ? 'Teléfono de contacto (opcional)'
                   : 'Teléfono de contacto *',
-              hint: isPosMode
-                  ? 'Si se deja vacío se guarda "Mostrador"'
-                  : null,
+              hint: isPosMode ? 'Si se deja vacío se guarda "Mostrador"' : null,
               icon: Icons.phone,
               activeColor: activeColor,
             ),

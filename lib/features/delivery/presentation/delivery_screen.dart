@@ -9,6 +9,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/utils/formatters.dart';
 import '../../auth/presentation/auth_screen.dart';
 import '../../cart/presentation/cart_controller.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
@@ -95,9 +96,9 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => _isLoadingGps = false);
@@ -109,8 +110,8 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
     final subtotal = ref.read(cartTotalProvider);
     final selectedReward = ref.read(selectedRewardProvider);
 
-    final reward = selectedReward != null &&
-            subtotal >= selectedReward.minFoodSubtotal
+    final reward =
+        selectedReward != null && subtotal >= selectedReward.minFoodSubtotal
         ? selectedReward
         : null;
     final total = (subtotal - (reward?.discountAmount ?? 0))
@@ -118,16 +119,18 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
         .toDouble();
 
     if (cartItems.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('El carrito está vacío.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('El carrito está vacío.')));
       return;
     }
 
     if (_nameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ingresa el nombre de quien recibe u ordena el pedido.'),
+          content: Text(
+            'Ingresa el nombre de quien recibe u ordena el pedido.',
+          ),
         ),
       );
       return;
@@ -136,7 +139,8 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
     if (_phoneController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Ingresa un número de teléfono de contacto.')),
+          content: Text('Ingresa un número de teléfono de contacto.'),
+        ),
       );
       return;
     }
@@ -160,30 +164,47 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       final supabase = Supabase.instance.client;
       final currentUser = supabase.auth.currentUser;
       final deviceId = await DeviceIdService.getDeviceId();
+      final totalItems = cartItems.fold<int>(
+        0,
+        (sum, item) => sum + item.quantity,
+      );
+      final estimatedReadyAt = Formatters.calculateEstimatedReadyAt(
+        totalItems: totalItems,
+        deliveryType: 'domicilio',
+      );
 
-      final orderResponse = await supabase.from('orders').insert({
-        'customer_id': currentUser?.id,
-        'customer_name': _nameController.text.trim(),
-        'total': total,
-        'status': 'pendiente',
-        'delivery_type': 'domicilio',
-        'delivery_latitude': _selectedLocation.latitude,
-        'delivery_longitude': _selectedLocation.longitude,
-        'delivery_notes': _notesController.text.trim(),
-        'customer_phone': _phoneController.text.trim(),
-        'guest_device_id': currentUser == null ? deviceId : null,
-        'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
-      }).select('id').single();
+      final orderResponse = await supabase
+          .from('orders')
+          .insert({
+            'customer_id': currentUser?.id,
+            'customer_name': _nameController.text.trim(),
+            'total': total,
+            'status': 'pendiente',
+            'delivery_type': 'domicilio',
+            'estimated_ready_at': estimatedReadyAt.toIso8601String(),
+            'delivery_latitude': _selectedLocation.latitude,
+            'delivery_longitude': _selectedLocation.longitude,
+            'delivery_notes': _notesController.text.trim(),
+            'customer_phone': _phoneController.text.trim(),
+            'guest_device_id': currentUser == null ? deviceId : null,
+            'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
+          })
+          .select('id')
+          .single();
 
       final orderId = orderResponse['id'] as int;
 
-      final itemsToInsert = cartItems.map((item) => {
-        'order_id': orderId,
-        'product_id': item.product.id,
-        'quantity': item.quantity,
-        'unit_price': item.product.price,
-        'notes': item.notes ?? '',
-      }).toList();
+      final itemsToInsert = cartItems
+          .map(
+            (item) => {
+              'order_id': orderId,
+              'product_id': item.product.id,
+              'quantity': item.quantity,
+              'unit_price': item.product.price,
+              'notes': item.notes ?? '',
+            },
+          )
+          .toList();
 
       await supabase.from('order_items').insert(itemsToInsert);
 
@@ -193,11 +214,14 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
 
       if (reward != null && currentUser != null) {
         try {
-          await supabase.rpc('redeem_order_points', params: {
-            'p_order_id': orderId,
-            'p_points_to_redeem': reward.pointsRequired,
-            'p_food_subtotal': subtotal,
-          });
+          await supabase.rpc(
+            'redeem_order_points',
+            params: {
+              'p_order_id': orderId,
+              'p_points_to_redeem': reward.pointsRequired,
+              'p_food_subtotal': subtotal,
+            },
+          );
         } catch (e) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -225,9 +249,9 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al enviar pedido: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error al enviar pedido: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSendingOrder = false);
@@ -273,8 +297,10 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
                       );
                       if (mounted) _loadUserProfile();
                     },
-                    child: const Text('Entrar',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text(
+                      'Entrar',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -313,10 +339,12 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
                   right: 16,
                   child: FloatingActionButton.extended(
                     elevation: 6,
-                    backgroundColor:
-                        _isLocationConfirmed ? Colors.green : Colors.white,
-                    foregroundColor:
-                        _isLocationConfirmed ? Colors.white : Colors.black87,
+                    backgroundColor: _isLocationConfirmed
+                        ? Colors.green
+                        : Colors.white,
+                    foregroundColor: _isLocationConfirmed
+                        ? Colors.white
+                        : Colors.black87,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -336,7 +364,9 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
                                 : AppColors.secondary,
                           ),
                     label: Text(
-                      _isLocationConfirmed ? 'GPS Actualizado' : 'Obtener Mi GPS',
+                      _isLocationConfirmed
+                          ? 'GPS Actualizado'
+                          : 'Obtener Mi GPS',
                       style: TextStyle(
                         color: _isLocationConfirmed
                             ? Colors.white
@@ -441,11 +471,7 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
             ),
           ),
           const SizedBox(height: 2),
-          const Icon(
-            Icons.location_on,
-            size: 48,
-            color: AppColors.secondary,
-          ),
+          const Icon(Icons.location_on, size: 48, color: AppColors.secondary),
           const SizedBox(height: 40),
         ],
       ),
@@ -537,8 +563,8 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
                   _isSendingOrder
                       ? 'Enviando pedido...'
                       : _isLocationConfirmed
-                          ? 'Confirmar Pedido a Domicilio'
-                          : 'Confirma tu ubicación para continuar',
+                      ? 'Confirmar Pedido a Domicilio'
+                      : 'Confirma tu ubicación para continuar',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -575,11 +601,8 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
         borderSide: BorderSide(color: AppColors.border),
         borderRadius: BorderRadius.circular(12),
       ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
     );
   }
 }

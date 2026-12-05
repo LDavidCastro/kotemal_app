@@ -29,6 +29,8 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
   static Set<int> _activeOrderIds = <int>{};
   bool _isStarting = false;
   bool _isAdmin = false;
+  String _historyFilter = 'Hoy';
+  Map<String, String> _driverNames = <String, String>{};
 
   final Map<int, String> _lastKnownStatuses = <int, String>{};
 
@@ -38,6 +40,58 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     OrderAlertService.instance.init();
     _isAdmin = widget.isAdmin;
     _loadAdminRole();
+    _loadDriverNames();
+  }
+
+  Future<void> _loadDriverNames() async {
+    try {
+      final res = await _supabase.from('profiles').select('id, full_name');
+      if (!mounted) return;
+
+      final names = <String, String>{};
+      for (final row in (res as List).cast<Map<String, dynamic>>()) {
+        final id = row['id']?.toString();
+        final name = row['full_name']?.toString().trim();
+        if (id != null && name != null && name.isNotEmpty) {
+          names[id] = name;
+        }
+      }
+      setState(() => _driverNames = names);
+    } catch (e) {
+      debugPrint('No se pudieron cargar los nombres de repartidores: $e');
+    }
+  }
+
+  String _driverNameFor(dynamic driverId) {
+    if (driverId == null) return 'Sin asignar';
+    final name = _driverNames[driverId.toString()];
+    if (name == null || name.trim().isEmpty) return 'Repartidor';
+    return name.trim();
+  }
+
+  bool _matchesHistoryFilter(Map<String, dynamic> order) {
+    if (_historyFilter == 'Todo') return true;
+
+    final raw = order['updated_at'] ?? order['created_at'];
+    if (raw == null) return false;
+    final date = DateTime.tryParse(raw.toString())?.toLocal();
+    if (date == null) return false;
+
+    final now = DateTime.now();
+    switch (_historyFilter) {
+      case 'Hoy':
+        return date.year == now.year &&
+            date.month == now.month &&
+            date.day == now.day;
+      case 'Últimos 7 días':
+        final start = DateTime(now.year, now.month, now.day)
+            .subtract(const Duration(days: 7));
+        return !date.isBefore(start);
+      case 'Este mes':
+        return date.year == now.year && date.month == now.month;
+      default:
+        return true;
+    }
   }
 
   Future<void> _loadAdminRole() async {
@@ -567,7 +621,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     final currentDriverId = _supabase.auth.currentUser?.id;
 
     return DefaultTabController(
-      length: 3,
+      length: _isAdmin ? 3 : 2,
       child: Scaffold(
         backgroundColor: const Color(0xFFF3ECE4),
         appBar: AppBar(
@@ -598,14 +652,18 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
               onPressed: () => showAlertSettingsSheet(context),
             ),
           ],
-          bottom: const TabBar(
+          bottom: TabBar(
             indicatorColor: Colors.white,
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             tabs: [
-              Tab(icon: Icon(Icons.delivery_dining), text: 'Por Entregar'),
-              Tab(icon: Icon(Icons.today), text: 'Entregados Hoy'),
-              Tab(icon: Icon(Icons.history), text: 'Historial'),
+              const Tab(
+                icon: Icon(Icons.delivery_dining),
+                text: 'Por Entregar',
+              ),
+              const Tab(icon: Icon(Icons.today), text: 'Entregados Hoy'),
+              if (_isAdmin)
+                const Tab(icon: Icon(Icons.history), text: 'Historial'),
             ],
           ),
         ),
@@ -702,12 +760,8 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                   isDeliveredView: true,
                   showDeliveryDate: true,
                 ),
-                _buildOrderList(
-                  historyOrders,
-                  currentDriverId,
-                  isDeliveredView: true,
-                  showDeliveryDate: true,
-                ),
+                if (_isAdmin)
+                  _buildHistoryTab(historyOrders, currentDriverId),
               ],
             );
           },
@@ -783,6 +837,180 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildHistoryTab(
+    List<Map<String, dynamic>> historyOrders,
+    String? currentDriverId,
+  ) {
+    final filtered = historyOrders.where(_matchesHistoryFilter).toList();
+    return Column(
+      children: [
+        _buildHistoryFilters(),
+        _buildHistorySummary(filtered),
+        Expanded(
+          child: _buildOrderList(
+            filtered,
+            currentDriverId,
+            isDeliveredView: true,
+            showDeliveryDate: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistoryFilters() {
+    const filters = ['Hoy', 'Últimos 7 días', 'Este mes', 'Todo'];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 0, 0),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final filter in filters)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(filter),
+                  selected: _historyFilter == filter,
+                  showCheckmark: false,
+                  onSelected: (_) =>
+                      setState(() => _historyFilter = filter),
+                  selectedColor: AppColors.secondary,
+                  backgroundColor: const Color(0xFFFAF6F1),
+                  side: BorderSide(
+                    color: _historyFilter == filter
+                        ? AppColors.secondary
+                        : const Color(0xFFE2D8CE),
+                  ),
+                  labelStyle: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: _historyFilter == filter
+                        ? Colors.white
+                        : const Color(0xFF4B2618),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHistorySummary(List<Map<String, dynamic>> orders) {
+    final totalAmount = orders.fold<double>(0, (sum, order) {
+      final raw = order['total'];
+      final value = raw is num
+          ? raw.toDouble()
+          : double.tryParse(raw?.toString() ?? '') ?? 0;
+      return sum + value;
+    });
+
+    final byDriver = <String, int>{};
+    for (final order in orders) {
+      final name = _driverNameFor(order['delivery_driver_id']);
+      byDriver[name] = (byDriver[name] ?? 0) + 1;
+    }
+    final drivers = byDriver.entries
+        .map((entry) => '${entry.key} (${entry.value})')
+        .join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+      child: Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        color: const Color(0xFFFAF6F1),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0xFFE2D8CE)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildSummaryMetric(
+                      label: 'Total de entregas',
+                      value: '${orders.length}',
+                    ),
+                  ),
+                  Container(
+                    width: 1,
+                    height: 34,
+                    color: const Color(0xFFE2D8CE),
+                  ),
+                  Expanded(
+                    child: _buildSummaryMetric(
+                      label: 'Monto total entregado',
+                      value: Formatters.currency(totalAmount),
+                      alignEnd: true,
+                    ),
+                  ),
+                ],
+              ),
+              if (drivers.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.badge_outlined,
+                      size: 14,
+                      color: Color(0xFF8C6D62),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Repartidores: $drivers',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF616161),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryMetric({
+    required String label,
+    required String value,
+    bool alignEnd = false,
+  }) {
+    return Column(
+      crossAxisAlignment:
+          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            color: Color(0xFF8C6D62),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF4B2618),
+          ),
+        ),
+      ],
     );
   }
 
@@ -952,6 +1180,12 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                       icon: Icons.access_time,
                       label: 'Entregado: $deliveredAtLabel',
                       color: Colors.grey.shade700,
+                    ),
+                  if (_isAdmin && isDeliveredView)
+                    _buildSoftBadge(
+                      icon: Icons.badge_outlined,
+                      label: 'Repartidor: ${_driverNameFor(assignedId)}',
+                      color: Colors.blueGrey.shade700,
                     ),
                 ],
               ),

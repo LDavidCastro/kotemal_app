@@ -23,4 +23,26 @@ abstract final class Formatters {
     return '${twoDigits(local.day)}/${twoDigits(local.month)}/${local.year} '
         '${twoDigits(local.hour)}:${twoDigits(local.minute)}';
   }
+
+  static String time12h(DateTime value) {
+    final local = value.toLocal();
+    final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final minute = local.minute.toString().padLeft(2, '0');
+    final period = local.hour < 12 ? 'AM' : 'PM';
+
+    return '$hour:$minute $period';
+  }
+
+  static DateTime calculateEstimatedReadyAt({
+    required int totalItems,
+    required String deliveryType,
+  }) {
+    final extraItems = (totalItems - 2).clamp(0, 100);
+    final prepMinutes = (15 + extraItems * 3).clamp(15, 45);
+    final deliveryMinutes = deliveryType == 'domicilio' ? 10 : 0;
+
+    return DateTime.now().toUtc().add(
+      Duration(minutes: prepMinutes + deliveryMinutes),
+    );
+  }
 }

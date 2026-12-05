@@ -23,7 +23,7 @@
   - `ingredients(id, name, unit, purchase_price, purchase_quantity, unit_cost)`
   - `product_recipes(id, product_id, customization_id, ingredient_id, quantity)`; `customization_id` is null for the base recipe
   - `profiles(id, full_name, phone, role, points)`
-  - `orders(id, customer_id, total, status, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
+  - `orders(id, customer_id, total, status, estimated_ready_at, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
   - `order_items(order_id, product_id, quantity, unit_price, notes)`
   - Storage bucket `menu-images`, read via public URLs.
 - Conventional values: `profiles.role` = `cliente|cocinero|repartidor|admin`; order `status` = `pendiente|en cocina|listo|en camino|entregado|cancelado`; `delivery_type` = `local|para_llevar|domicilio` (Guatemala/Sololá context).

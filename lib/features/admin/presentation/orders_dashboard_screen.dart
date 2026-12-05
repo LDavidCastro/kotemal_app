@@ -91,12 +91,15 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
 
   Future<void> _markAsPaid(int orderId, String method) async {
     try {
-      await _supabase.from('orders').update({
-        'status': 'entregado',
-        'payment_status': 'pagado',
-        'payment_method': method,
-        'paid_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({
+            'status': 'entregado',
+            'payment_status': 'pagado',
+            'payment_method': method,
+            'paid_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', orderId);
 
       if (!mounted) return;
       _navigateToStatusTab('entregado');
@@ -131,7 +134,10 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             children: [
               Text(
                 'Método de pago - Global #$orderId',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -175,7 +181,10 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
 
   // MenÃº de opciones de contacto: Llamada telefÃ³nica o WhatsApp
   Future<void> _showContactOptions(String phone) async {
-    final cleanPhone = phone.replaceAll(RegExp(r'\D'), ''); // Elimina espacios o guiones
+    final cleanPhone = phone.replaceAll(
+      RegExp(r'\D'),
+      '',
+    ); // Elimina espacios o guiones
     if (cleanPhone.isEmpty) return;
 
     showModalBottomSheet(
@@ -191,7 +200,10 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             children: [
               Text(
                 'Contactar al Cliente ($phone)',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -219,8 +231,12 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                 onTap: () async {
                   Navigator.pop(ctx);
                   // Prefijo de Guatemala (+502) si tiene 8 dÃ­gitos
-                  final waNumber = cleanPhone.length == 8 ? '502$cleanPhone' : cleanPhone;
-                  final uri = Uri.parse('https://wa.me/$waNumber?text=Hola,%20nos%20comunicamos%20de%20K\'OTEMAL%20sobre%20su%20pedido.');
+                  final waNumber = cleanPhone.length == 8
+                      ? '502$cleanPhone'
+                      : cleanPhone;
+                  final uri = Uri.parse(
+                    'https://wa.me/$waNumber?text=Hola,%20nos%20comunicamos%20de%20K\'OTEMAL%20sobre%20su%20pedido.',
+                  );
                   if (await canLaunchUrl(uri)) {
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   }
@@ -301,11 +317,13 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
         // Correlativo del día: 1, 2, 3... según la hora de creación.
         final todayOrders = allOrders.where(createdToday).toList()
           ..sort((a, b) {
-            final aDate = DateTime.tryParse(
+            final aDate =
+                DateTime.tryParse(
                   a['created_at']?.toString() ?? '',
                 )?.toLocal() ??
                 DateTime.utc(1970);
-            final bDate = DateTime.tryParse(
+            final bDate =
+                DateTime.tryParse(
                   b['created_at']?.toString() ?? '',
                 )?.toLocal() ??
                 DateTime.utc(1970);
@@ -318,19 +336,22 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             todayOrders[i]['id'] as int: i + 1,
         };
 
-        final pendientes =
-            allOrders.where((o) => o['status'] == 'pendiente').toList();
-        final enCocina =
-            allOrders.where((o) => o['status'] == 'en cocina').toList();
-        final listos =
-            allOrders.where((o) => o['status'] == 'listo').toList();
+        final pendientes = allOrders
+            .where((o) => o['status'] == 'pendiente')
+            .toList();
+        final enCocina = allOrders
+            .where((o) => o['status'] == 'en cocina')
+            .toList();
+        final listos = allOrders.where((o) => o['status'] == 'listo').toList();
         final enCamino = allOrders
             .where((o) => o['status'] == 'en camino' && createdToday(o))
             .toList();
         final historialHoy = allOrders
-            .where((o) =>
-                (o['status'] == 'entregado' || o['status'] == 'cancelado') &&
-                createdToday(o))
+            .where(
+              (o) =>
+                  (o['status'] == 'entregado' || o['status'] == 'cancelado') &&
+                  createdToday(o),
+            )
             .toList();
 
         return Scaffold(
@@ -355,8 +376,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                     icon: Icon(
                       soundEnabled ? Icons.volume_up : Icons.volume_off,
                     ),
-                    onPressed: () =>
-                        OrderAlertService.instance.toggleSound(),
+                    onPressed: () => OrderAlertService.instance.toggleSound(),
                   );
                 },
               ),
@@ -400,37 +420,37 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
           body: snapshot.connectionState == ConnectionState.waiting
               ? const Center(child: CircularProgressIndicator())
               : snapshot.hasError
-                  ? Center(child: Text('Error: ${snapshot.error}'))
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildOrdersList(
-                          pendientes,
-                          'No hay pedidos pendientes.',
-                          dailyNumbers,
-                        ),
-                        _buildOrdersList(
-                          enCocina,
-                          'No hay pedidos en cocina.',
-                          dailyNumbers,
-                        ),
-                        _buildOrdersList(
-                          listos,
-                          'No hay pedidos listos para entregar.',
-                          dailyNumbers,
-                        ),
-                        _buildOrdersList(
-                          enCamino,
-                          'No hay pedidos en camino hoy.',
-                          dailyNumbers,
-                        ),
-                        _buildOrdersList(
-                          historialHoy,
-                          'No hay pedidos en el historial de hoy.',
-                          dailyNumbers,
-                        ),
-                      ],
+              ? Center(child: Text('Error: ${snapshot.error}'))
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildOrdersList(
+                      pendientes,
+                      'No hay pedidos pendientes.',
+                      dailyNumbers,
                     ),
+                    _buildOrdersList(
+                      enCocina,
+                      'No hay pedidos en cocina.',
+                      dailyNumbers,
+                    ),
+                    _buildOrdersList(
+                      listos,
+                      'No hay pedidos listos para entregar.',
+                      dailyNumbers,
+                    ),
+                    _buildOrdersList(
+                      enCamino,
+                      'No hay pedidos en camino hoy.',
+                      dailyNumbers,
+                    ),
+                    _buildOrdersList(
+                      historialHoy,
+                      'No hay pedidos en el historial de hoy.',
+                      dailyNumbers,
+                    ),
+                  ],
+                ),
         );
       },
     );
@@ -456,10 +476,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final order = orders[index];
-        return _buildOrderCard(
-          order,
-          dailyNumbers[order['id'] as int] ?? 0,
-        );
+        return _buildOrderCard(order, dailyNumbers[order['id'] as int] ?? 0);
       },
     );
   }
@@ -544,8 +561,9 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
     final phone = (order['customer_phone'] ?? 'Sin número').toString();
     final notes = (order['delivery_notes'] ?? 'Sin referencias').toString();
     final rawCustomerName = (order['customer_name'] ?? '').toString().trim();
-    final customerName =
-        rawCustomerName.isEmpty ? 'Cliente sin nombre' : rawCustomerName;
+    final customerName = rawCustomerName.isEmpty
+        ? 'Cliente sin nombre'
+        : rawCustomerName;
     final isGuest = order['customer_id'] == null;
     final lat = order['delivery_latitude'] as double?;
     final lng = order['delivery_longitude'] as double?;
@@ -557,20 +575,20 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
     final paymentLabel = paymentMethod == 'efectivo'
         ? 'Efectivo'
         : paymentMethod == 'transferencia'
-            ? 'Transferencia'
-            : 'Sin mÃ©todo';
+        ? 'Transferencia'
+        : 'Sin mÃ©todo';
 
     final hasRoute = deliveryType == 'domicilio' && lat != null && lng != null;
     final modeLabel = deliveryType == 'local'
         ? (tableNumber.isEmpty ? 'MESA' : 'MESA $tableNumber')
         : deliveryType == 'para_llevar'
-            ? 'PARA LLEVAR'
-            : 'A DOMICILIO';
+        ? 'PARA LLEVAR'
+        : 'A DOMICILIO';
     final modeIcon = deliveryType == 'local'
         ? Icons.table_restaurant
         : deliveryType == 'para_llevar'
-            ? Icons.takeout_dining
-            : Icons.delivery_dining;
+        ? Icons.takeout_dining
+        : Icons.delivery_dining;
     final hasNotes = notes.isNotEmpty && notes != 'Sin referencias';
 
     // Selector de estado tipo píldora, usado en el pie de la tarjeta.
@@ -628,7 +646,11 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => _showOrderDetailsModal(orderId, order, dailyNumber), // Tocar la tarjeta abre el detalle de productos
+        onTap: () => _showOrderDetailsModal(
+          orderId,
+          order,
+          dailyNumber,
+        ), // Tocar la tarjeta abre el detalle de productos
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(
@@ -696,10 +718,14 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _getStatusColor(status).withValues(alpha: 0.12),
+                          color: _getStatusColor(
+                            status,
+                          ).withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: _getStatusColor(status).withValues(alpha: 0.6),
+                            color: _getStatusColor(
+                              status,
+                            ).withValues(alpha: 0.6),
                           ),
                         ),
                         child: Text(
@@ -830,12 +856,17 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                   ],
                 ),
               ],
+              if (status != 'entregado') ...[
+                const SizedBox(height: 10),
+                _EstimatedReadyControl(
+                  key: ValueKey('order-card-$orderId'),
+                  orderId: orderId,
+                  order: order,
+                  supabase: _supabase,
+                ),
+              ],
               const SizedBox(height: 12),
-              const Divider(
-                height: 1,
-                thickness: 1,
-                color: Color(0xFFE6DDD4),
-              ),
+              const Divider(height: 1, thickness: 1, color: Color(0xFFE6DDD4)),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -909,6 +940,156 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+DateTime? _estimatedReadyAtFromOrder(Map<String, dynamic> order) {
+  final estimatedReadyAt = DateTime.tryParse(
+    order['estimated_ready_at']?.toString() ?? '',
+  );
+  if (estimatedReadyAt != null) return estimatedReadyAt;
+
+  return DateTime.tryParse(
+    order['created_at']?.toString() ?? '',
+  )?.add(const Duration(minutes: 15));
+}
+
+class _EstimatedReadyControl extends StatefulWidget {
+  final int orderId;
+  final Map<String, dynamic> order;
+  final SupabaseClient supabase;
+
+  const _EstimatedReadyControl({
+    super.key,
+    required this.orderId,
+    required this.order,
+    required this.supabase,
+  });
+
+  @override
+  State<_EstimatedReadyControl> createState() => _EstimatedReadyControlState();
+}
+
+class _EstimatedReadyControlState extends State<_EstimatedReadyControl> {
+  DateTime? _estimatedReadyAt;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _estimatedReadyAt = _estimatedReadyAtFromOrder(widget.order);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EstimatedReadyControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.orderId != widget.orderId ||
+        oldWidget.order['estimated_ready_at'] !=
+            widget.order['estimated_ready_at'] ||
+        oldWidget.order['created_at'] != widget.order['created_at']) {
+      _estimatedReadyAt = _estimatedReadyAtFromOrder(widget.order);
+    }
+  }
+
+  Future<void> _adjustEstimatedReadyAt(int minutes) async {
+    final current = _estimatedReadyAt;
+    if (current == null || _isSaving) return;
+
+    final now = DateTime.now();
+    var newTime = current.add(Duration(minutes: minutes));
+    if (newTime.isBefore(now)) newTime = now;
+
+    setState(() => _isSaving = true);
+    try {
+      await widget.supabase
+          .from('orders')
+          .update({'estimated_ready_at': newTime.toUtc().toIso8601String()})
+          .eq('id', widget.orderId);
+
+      if (!mounted) return;
+      setState(() => _estimatedReadyAt = newTime);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Hora estimada actualizada a ${Formatters.time12h(newTime)}',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo actualizar la hora estimada: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final estimatedReadyAt = _estimatedReadyAt;
+    if (estimatedReadyAt == null) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAF6F1),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE7C7B8)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.schedule, size: 17, color: AppColors.secondary),
+              const SizedBox(width: 6),
+              Text(
+                'Est. ${Formatters.time12h(estimatedReadyAt)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.secondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final adjustment in <int>[-5, 5, 10, 15])
+                SizedBox(
+                  height: 30,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.secondary,
+                      side: const BorderSide(color: Color(0xFFD9AE99)),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      textStyle: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    onPressed: _isSaving
+                        ? null
+                        : () => _adjustEstimatedReadyAt(adjustment),
+                    child: Text('${adjustment > 0 ? '+' : ''}${adjustment}m'),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1122,15 +1303,18 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color:
-                        allDone ? Colors.green.shade800 : Colors.orange.shade900,
+                    color: allDone
+                        ? Colors.green.shade800
+                        : Colors.orange.shade900,
                   ),
                 ),
               ),
               if (allDone)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.green,
                     borderRadius: BorderRadius.circular(20),
@@ -1208,12 +1392,15 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
       }
     }
 
-    final accentColor =
-        isPrepared ? Colors.green.shade700 : Colors.red.shade700;
-    final backgroundColor =
-        isPrepared ? Colors.green.shade50 : Colors.red.shade50;
-    final borderColor =
-        isPrepared ? Colors.green.shade500 : Colors.red.shade300;
+    final accentColor = isPrepared
+        ? Colors.green.shade700
+        : Colors.red.shade700;
+    final backgroundColor = isPrepared
+        ? Colors.green.shade50
+        : Colors.red.shade50;
+    final borderColor = isPrepared
+        ? Colors.green.shade500
+        : Colors.red.shade300;
 
     return Material(
       color: backgroundColor,
@@ -1478,8 +1665,9 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
     final paymentStatus = (order['payment_status'] ?? 'pendiente') as String;
     final deliveryNotes = (order['delivery_notes'] ?? '').toString().trim();
     final rawCustomerName = (order['customer_name'] ?? '').toString().trim();
-    final customerName =
-        rawCustomerName.isEmpty ? 'Cliente sin nombre' : rawCustomerName;
+    final customerName = rawCustomerName.isEmpty
+        ? 'Cliente sin nombre'
+        : rawCustomerName;
     final hasDeliveryNotes =
         deliveryNotes.isNotEmpty && deliveryNotes != 'Sin referencias';
     final createdAt = order['created_at'] != null
@@ -1489,13 +1677,13 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
     final modeLabel = deliveryType == 'local'
         ? 'MESA #$tableNumber'
         : deliveryType == 'para_llevar'
-            ? 'PARA LLEVAR'
-            : 'DOMICILIO';
+        ? 'PARA LLEVAR'
+        : 'DOMICILIO';
     final modeIcon = deliveryType == 'local'
         ? Icons.table_restaurant
         : deliveryType == 'para_llevar'
-            ? Icons.takeout_dining
-            : Icons.delivery_dining;
+        ? Icons.takeout_dining
+        : Icons.delivery_dining;
 
     String? nextStatus;
     String nextLabel = '';
@@ -1625,6 +1813,15 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
                       ),
                     ],
                   ),
+                  if (status != 'entregado') ...[
+                    const SizedBox(height: 12),
+                    _EstimatedReadyControl(
+                      key: ValueKey('order-detail-$orderId'),
+                      orderId: orderId,
+                      order: order,
+                      supabase: widget.supabase,
+                    ),
+                  ],
                   if (hasDeliveryNotes) ...[
                     const SizedBox(height: 12),
                     Container(

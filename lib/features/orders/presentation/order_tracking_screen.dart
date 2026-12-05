@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/utils/formatters.dart';
 
 class OrderTrackingScreen extends StatefulWidget {
   final int orderId;
@@ -25,10 +26,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   double _distanceKm = 0;
   bool _isFetchingRoute = false;
 
-  Future<void> _updateRouteIfNeeded(
-    LatLng origin,
-    LatLng destination,
-  ) async {
+  Future<void> _updateRouteIfNeeded(LatLng origin, LatLng destination) async {
     if (_isFetchingRoute) return;
 
     if (_routePoints.isNotEmpty && _lastRoutedOrigin != null) {
@@ -87,6 +85,45 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     }
   }
 
+  Widget _buildEstimatedReadyCard(String deliveryType, DateTime eta) {
+    const accent = Color(0xFFC25229);
+    final message = switch (deliveryType) {
+      'local' =>
+        'Tu pedido estará listo aprox. a las ${Formatters.time12h(eta)}',
+      'para_llevar' =>
+        'Podrás recogerlo aprox. a las ${Formatters.time12h(eta)}',
+      'domicilio' =>
+        'Llegada aprox. a tu dirección: ${Formatters.time12h(eta)}',
+      _ => 'Tu pedido estará listo aprox. a las ${Formatters.time12h(eta)}',
+    };
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAF6F1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent, width: 1.4),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.schedule, color: accent, size: 24),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: accent,
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -113,10 +150,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
 
           final order = snapshot.data!.first;
           final status = (order['status'] ?? 'pendiente') as String;
-          final deliveryType = (order['delivery_type'] ?? 'domicilio') as String;
+          final deliveryType =
+              (order['delivery_type'] ?? 'domicilio') as String;
           final tableNumber = order['table_number']?.toString() ?? '';
           final total = order['total']?.toString() ?? '0.0';
           final isDelivery = deliveryType == 'domicilio';
+          final estimatedReadyAt = DateTime.tryParse(
+            order['estimated_ready_at']?.toString() ?? '',
+          );
 
           // VISTA 1: Pedidos en Local o Para Llevar (Sin Mapa)
           if (!isDelivery) {
@@ -131,11 +172,15 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                   // Icono representativo
                   CircleAvatar(
                     radius: 50,
-                    backgroundColor: isReady ? Colors.green.shade100 : AppColors.surface,
+                    backgroundColor: isReady
+                        ? Colors.green.shade100
+                        : AppColors.surface,
                     child: Icon(
                       isReady
                           ? Icons.check_circle
-                          : (deliveryType == 'local' ? Icons.table_restaurant : Icons.takeout_dining),
+                          : (deliveryType == 'local'
+                                ? Icons.table_restaurant
+                                : Icons.takeout_dining),
                       size: 60,
                       color: isReady ? Colors.green : AppColors.secondary,
                     ),
@@ -154,36 +199,64 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                     deliveryType == 'local'
                         ? 'Consumo en mesa: $tableNumber'
                         : 'Pedido para recoger en mostrador',
-                    style: TextStyle(fontSize: 16, color: AppColors.textSecondary),
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      color: isReady ? Colors.green.shade50 : Colors.amber.shade50,
+                      color: isReady
+                          ? Colors.green.shade50
+                          : Colors.amber.shade50,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: isReady ? Colors.green : Colors.amber.shade800),
+                      border: Border.all(
+                        color: isReady ? Colors.green : Colors.amber.shade800,
+                      ),
                     ),
                     child: Text(
-                      isReady ? '¡TU PEDIDO ESTÁ LISTO!' : 'ESTADO: ${status.toUpperCase()}',
+                      isReady
+                          ? '¡TU PEDIDO ESTÁ LISTO!'
+                          : 'ESTADO: ${status.toUpperCase()}',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: isReady ? Colors.green.shade800 : Colors.amber.shade900,
+                        color: isReady
+                            ? Colors.green.shade800
+                            : Colors.amber.shade900,
                       ),
                     ),
                   ),
+                  if (status != 'entregado' && estimatedReadyAt != null) ...[
+                    const SizedBox(height: 16),
+                    _buildEstimatedReadyCard(deliveryType, estimatedReadyAt),
+                  ],
                   const SizedBox(height: 30),
 
                   // Barra de progreso de cocina
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _StatusIcon(icon: Icons.receipt, label: 'Recibido', active: onSiteStep >= 0),
+                      _StatusIcon(
+                        icon: Icons.receipt,
+                        label: 'Recibido',
+                        active: onSiteStep >= 0,
+                      ),
                       _StatusLine(active: onSiteStep >= 1),
-                      _StatusIcon(icon: Icons.soup_kitchen, label: 'En Cocina', active: onSiteStep >= 1),
+                      _StatusIcon(
+                        icon: Icons.soup_kitchen,
+                        label: 'En Cocina',
+                        active: onSiteStep >= 1,
+                      ),
                       _StatusLine(active: onSiteStep >= 2),
                       _StatusIcon(
-                        icon: deliveryType == 'local' ? Icons.restaurant : Icons.shopping_bag,
+                        icon: deliveryType == 'local'
+                            ? Icons.restaurant
+                            : Icons.shopping_bag,
                         label: deliveryType == 'local' ? 'Servido' : 'Listo',
                         active: onSiteStep >= 2,
                       ),
@@ -204,7 +277,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       child: Row(
                         children: [
                           Icon(
-                            isReady ? Icons.notifications_active : Icons.hourglass_top,
+                            isReady
+                                ? Icons.notifications_active
+                                : Icons.hourglass_top,
                             color: isReady ? Colors.green : AppColors.secondary,
                           ),
                           const SizedBox(width: 12),
@@ -212,11 +287,11 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                             child: Text(
                               deliveryType == 'local'
                                   ? (isReady
-                                      ? 'Tu comida ya está lista y será servida en tu mesa.'
-                                      : 'Tu orden se está preparando en la cocina. Enseguida te la llevamos a la mesa.')
+                                        ? 'Tu comida ya está lista y será servida en tu mesa.'
+                                        : 'Tu orden se está preparando en la cocina. Enseguida te la llevamos a la mesa.')
                                   : (isReady
-                                      ? '¡Ya puedes pasar al mostrador a retirar tu comida!'
-                                      : 'Tu orden está en preparación. Te avisaremos cuando puedas recogerla.'),
+                                        ? '¡Ya puedes pasar al mostrador a retirar tu comida!'
+                                        : 'Tu orden está en preparación. Te avisaremos cuando puedas recogerla.'),
                               style: const TextStyle(fontSize: 13),
                             ),
                           ),
@@ -225,7 +300,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text('Total: Q$total', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text(
+                    'Total: Q$total',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
                   const Spacer(),
 
                   SizedBox(
@@ -236,7 +317,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                         backgroundColor: AppColors.secondary,
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+                      onPressed: () =>
+                          Navigator.of(context).popUntil((r) => r.isFirst),
                       child: const Text('Volver al Menú Principal'),
                     ),
                   ),
@@ -275,15 +357,35 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _StatusIcon(icon: Icons.receipt, label: 'Recibido', active: currentStep >= 0),
+                        _StatusIcon(
+                          icon: Icons.receipt,
+                          label: 'Recibido',
+                          active: currentStep >= 0,
+                        ),
                         _StatusLine(active: currentStep >= 1),
-                        _StatusIcon(icon: Icons.soup_kitchen, label: 'En cocina', active: currentStep >= 1),
+                        _StatusIcon(
+                          icon: Icons.soup_kitchen,
+                          label: 'En cocina',
+                          active: currentStep >= 1,
+                        ),
                         _StatusLine(active: currentStep >= 2),
-                        _StatusIcon(icon: Icons.inventory_2, label: 'Listo', active: currentStep >= 2),
+                        _StatusIcon(
+                          icon: Icons.inventory_2,
+                          label: 'Listo',
+                          active: currentStep >= 2,
+                        ),
                         _StatusLine(active: currentStep >= 3),
-                        _StatusIcon(icon: Icons.two_wheeler, label: 'En camino', active: currentStep >= 3),
+                        _StatusIcon(
+                          icon: Icons.two_wheeler,
+                          label: 'En camino',
+                          active: currentStep >= 3,
+                        ),
                         _StatusLine(active: currentStep >= 4),
-                        _StatusIcon(icon: Icons.home, label: 'Entregado', active: currentStep >= 4),
+                        _StatusIcon(
+                          icon: Icons.home,
+                          label: 'Entregado',
+                          active: currentStep >= 4,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -295,12 +397,20 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                         color: AppColors.secondary,
                       ),
                     ),
+                    if (status != 'entregado' && estimatedReadyAt != null) ...[
+                      const SizedBox(height: 12),
+                      _buildEstimatedReadyCard(deliveryType, estimatedReadyAt),
+                    ],
                     if (status == 'en camino' && driverLocation != null)
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
                         child: Text(
                           '🏍️ ¡El repartidor va en camino! Puedes ver su avance en el mapa.',
-                          style: TextStyle(fontSize: 12, color: Colors.blueAccent, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.blueAccent,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                   ],
@@ -316,7 +426,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       ),
                       children: [
                         TileLayer(
-                          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                           userAgentPackageName: 'com.kotemal.app',
                         ),
                         PolylineLayer(
@@ -339,13 +450,21 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                               point: _restaurantLocation,
                               width: 45,
                               height: 45,
-                              child: const Icon(Icons.store, color: AppColors.secondary, size: 38),
+                              child: const Icon(
+                                Icons.store,
+                                color: AppColors.secondary,
+                                size: 38,
+                              ),
                             ),
                             Marker(
                               point: clientLocation,
                               width: 45,
                               height: 45,
-                              child: const Icon(Icons.location_on, color: Colors.red, size: 40),
+                              child: const Icon(
+                                Icons.location_on,
+                                color: Colors.red,
+                                size: 40,
+                              ),
                             ),
                             if (driverLocation != null && status == 'en camino')
                               Marker(
@@ -354,7 +473,11 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                                 height: 45,
                                 child: const CircleAvatar(
                                   backgroundColor: Colors.blue,
-                                  child: Icon(Icons.two_wheeler, color: Colors.white, size: 26),
+                                  child: Icon(
+                                    Icons.two_wheeler,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
                                 ),
                               ),
                           ],
@@ -395,7 +518,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
-                                  'Tiempo estimado: ~$_etaMinutes min (${_distanceKm.toStringAsFixed(1)} km)',
+                                  'Distancia a tu dirección: ${_distanceKm.toStringAsFixed(1)} km',
                                   style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.bold,
@@ -419,7 +542,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       foregroundColor: AppColors.secondary,
                       side: const BorderSide(color: AppColors.secondary),
                     ),
-                    onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+                    onPressed: () => Navigator.of(
+                      context,
+                    ).popUntil((route) => route.isFirst),
                     child: const Text('Volver al Menú Principal'),
                   ),
                 ),
