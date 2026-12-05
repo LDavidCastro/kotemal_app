@@ -19,7 +19,9 @@
 - Use `publishableKey` (not deprecated `anonKey`) with `supabase_flutter`.
 - Schema lives only in Supabase, not this repo. Queries assume:
   - `products(id, name, category, description, price, image_url, is_available)`
-  - `product_customizations(product_id, name, type, price, is_available)` where `type` is `removable|extra`
+  - `product_customizations(id, product_id, name, type, price, is_available)` where `type` is `removable|extra|variant`
+  - `ingredients(id, name, unit, purchase_price, purchase_quantity, unit_cost)`
+  - `product_recipes(id, product_id, customization_id, ingredient_id, quantity)`; `customization_id` is null for the base recipe
   - `profiles(id, full_name, phone, role, points)`
   - `orders(id, customer_id, total, status, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
   - `order_items(order_id, product_id, quantity, unit_price, notes)`

@@ -6,6 +6,7 @@ import 'cash_closing_screen.dart';
 import 'expenses_screen.dart';
 import 'orders_dashboard_screen.dart';
 import 'product_edit_screen.dart';
+import 'recipe_costing_screen.dart';
 import 'users_roles_screen.dart';
 import '../../delivery/presentation/driver_orders_screen.dart';
 
@@ -173,6 +174,18 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
+          ),
+        ),
+      if (widget.canManageMenu || widget.isAdmin)
+        _HubOption(
+          title: 'Costos y Recetas',
+          description:
+              'Calcula el costo de ingredientes por platillo, margen de ganancia y precio sugerido.',
+          icon: Icons.calculate_outlined,
+          color: Colors.brown.shade700,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const RecipeCostingScreen()),
           ),
         ),
       if (widget.canManageMenu)
