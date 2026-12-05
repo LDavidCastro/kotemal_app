@@ -60,6 +60,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _showEditProfileDialog() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+
+    final name = (_profileData?['full_name'] ?? '').toString();
+    final phone = (_profileData?['phone'] ?? '').toString();
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _EditProfileDialog(
+        initialName: name,
+        initialPhone: phone,
+        email: _userEmail ?? user.email ?? '',
+      ),
+    );
+    if (saved != true || !mounted) return;
+
+    await _fetchProfile();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Datos actualizados correctamente')),
+    );
+  }
+
   Future<void> _signOut() async {
     await _supabase.auth.signOut();
     if (mounted) Navigator.pop(context, true);
@@ -361,7 +385,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final name = _profileData?['full_name'] ?? 'Usuario K\'OTEMAL';
     final phone = _profileData?['phone'] ?? 'Sin número';
-    final role = (_profileData?['role'] ?? 'cliente').toString().toUpperCase();
+    final role = (_profileData?['role'] ?? 'cliente').toString().toLowerCase();
     final points = (_profileData?['points'] as num?)?.toInt() ?? 0;
     final unlockedReward = RewardTier.bestAvailableFor(points);
 
@@ -376,6 +400,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         foregroundColor: AppColors.primary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit),
+            tooltip: 'Editar datos',
+            onPressed: _showEditProfileDialog,
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -409,19 +440,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _userEmail ?? '',
               style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
             ),
-            const SizedBox(height: 10),
-            Chip(
-              label: Text(
-                'ROL: $role',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: AppColors.primary,
+            if (role != 'cliente') ...[
+              const SizedBox(height: 10),
+              Chip(
+                label: Text(
+                  'ROL: ${role.toUpperCase()}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    color: AppColors.primary,
+                  ),
                 ),
+                backgroundColor: AppColors.surface,
+                side: const BorderSide(color: AppColors.border),
               ),
-              backgroundColor: AppColors.surface,
-              side: const BorderSide(color: AppColors.border),
-            ),
+            ],
             const SizedBox(height: 20),
 
             Card(
@@ -463,6 +496,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 subtitle: Text(
                   phone,
                   style: const TextStyle(color: AppColors.textSecondary),
+                ),
+                trailing: IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  tooltip: 'Editar datos',
+                  color: AppColors.primary,
+                  onPressed: _showEditProfileDialog,
                 ),
               ),
             ),
@@ -548,6 +587,154 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  const _EditProfileDialog({
+    required this.initialName,
+    required this.initialPhone,
+    required this.email,
+  });
+
+  final String initialName;
+  final String initialPhone;
+  final String email;
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _supabase = Supabase.instance.client;
+  late final TextEditingController _nameController;
+  late final TextEditingController _phoneController;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+    _phoneController = TextEditingController(text: widget.initialPhone);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_formKey.currentState?.validate() != true) return;
+
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+
+    final newName = _nameController.text.trim();
+    final newPhone = _phoneController.text.trim();
+
+    setState(() => _saving = true);
+    try {
+      await _supabase.from('profiles').update({
+        'full_name': newName,
+        'phone': newPhone,
+      }).eq('id', user.id);
+
+      await _supabase.auth.updateUser(
+        UserAttributes(data: {'full_name': newName, 'phone': newPhone}),
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudieron actualizar los datos: $e')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Editar datos'),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre completo',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final text = (value ?? '').trim();
+                  return text.isEmpty ? 'Escribe tu nombre completo' : null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Teléfono',
+                  hintText: '5555 5555',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final digits =
+                      (value ?? '').replaceAll(RegExp(r'\D'), '');
+                  if (digits.isEmpty) return null;
+                  return digits.length < 8
+                      ? 'Ingresa al menos 8 dígitos'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: widget.email,
+                enabled: false,
+                decoration: const InputDecoration(
+                  labelText: 'Correo electrónico',
+                  border: OutlineInputBorder(),
+                  helperText:
+                      'El correo de inicio de sesión no se puede modificar',
+                  helperMaxLines: 2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving
+              ? null
+              : () {
+                  if (!mounted) return;
+                  Navigator.of(context).pop(false);
+                },
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

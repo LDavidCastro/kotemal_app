@@ -85,14 +85,15 @@ class _AuthScreenState extends State<AuthScreen> {
               .eq('id', res.user!.id)
               .maybeSingle();
 
-          final role = profile?['role']?.toString().toUpperCase() ?? 'CLIENTE';
+          final role = profile?['role']?.toString().toLowerCase() ?? 'cliente';
           final name = profile?['full_name']?.toString() ?? email.split('@')[0];
+          final label = role == 'cliente' ? name : '$name (${role.toUpperCase()})';
 
           await AccountManagerService.saveAccount(
             SavedAccount(
               email: email,
               password: password,
-              label: '$name ($role)',
+              label: label,
             ),
           );
         }
@@ -119,7 +120,9 @@ class _AuthScreenState extends State<AuthScreen> {
               SavedAccount(
                 email: email,
                 password: password,
-                label: '${_nameController.text.trim()} (CLIENTE)',
+                label: _nameController.text.trim().isEmpty
+                    ? "Cliente K'OTEMAL"
+                    : _nameController.text.trim(),
               ),
             );
           }
