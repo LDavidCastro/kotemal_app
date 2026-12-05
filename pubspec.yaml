@@ -28,6 +28,7 @@ dependencies:
   image_cropper: ^12.2.1
   flutter_local_notifications: ^17.2.4
   pdf: ^3.11.1
+  excel: ^4.0.6
 
 dev_dependencies:
   flutter_test:

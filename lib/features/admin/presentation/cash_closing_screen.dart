@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -9,7 +8,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/services/excel_report_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/share_excel_file.dart';
 import '../../../core/utils/share_pdf_file.dart';
 
 const _ordersWithItemsSelect =
@@ -153,14 +154,6 @@ String _orderDishes(Map<String, dynamic> order) {
   return dishes.join(' | ');
 }
 
-String _csvCell(Object? value) {
-  final text = value?.toString() ?? '';
-  if (text.contains(RegExp(r'[",\n\r]'))) {
-    return '"${text.replaceAll('"', '""')}"';
-  }
-  return text;
-}
-
 ({String sin, String extras}) _parseItemNotesForCsv(String? notes) {
   final text = notes?.trim() ?? '';
   if (text.isEmpty) return (sin: '', extras: '');
@@ -192,183 +185,6 @@ String _csvCell(Object? value) {
   }
 
   return (sin: '', extras: text);
-}
-
-String _buildCsv(
-  List<Map<String, dynamic>> orders,
-  _ReportStats stats, {
-  double expenses = 0,
-  List<Map<String, dynamic>> expensesList = const [],
-}) {
-  final buffer = StringBuffer('\uFEFF');
-  buffer.writeln(
-    'Orden,Fecha_Hora,Modalidad,Telefono,Metodo_Pago,Cantidad,Platillo,'
-    'Sin_Ingredientes,Extras_Notas,Precio_Unit_Q,Subtotal_Q,Total_Orden_Q',
-  );
-
-  for (final order in orders) {
-    final paidAt = _parseDate(order['paid_at'] ?? order['created_at']);
-    final orderTotal = (order['total'] as num?)?.toDouble() ?? 0;
-    final items = order['order_items'];
-    final itemList = items is List ? items : <dynamic>[];
-
-    if (itemList.isEmpty) {
-      buffer.writeln(
-        [
-          '#${order['id']}',
-          paidAt != null ? Formatters.dateTime(paidAt) : '',
-          _deliveryLabel(order['delivery_type']),
-          order['customer_phone']?.toString() ?? '',
-          _paymentLabel(order['payment_method']),
-          '',
-          'Sin platillos',
-          '',
-          '',
-          '',
-          '',
-          orderTotal.toStringAsFixed(2),
-        ].map(_csvCell).join(','),
-      );
-      continue;
-    }
-
-    for (var i = 0; i < itemList.length; i++) {
-      final raw = itemList[i];
-      final item = raw is Map
-          ? Map<String, dynamic>.from(raw)
-          : <String, dynamic>{};
-      final product = item['products'];
-      final productName = product is Map
-          ? (product['name']?.toString() ?? 'Producto')
-          : 'Producto';
-      final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
-      final unitPrice = (item['unit_price'] as num?)?.toDouble() ?? 0;
-      final subtotal = quantity * unitPrice;
-      final parsedNotes = _parseItemNotesForCsv(item['notes']?.toString());
-
-      buffer.writeln(
-        [
-          '#${order['id']}',
-          i == 0 && paidAt != null ? Formatters.dateTime(paidAt) : '',
-          i == 0 ? _deliveryLabel(order['delivery_type']) : '',
-          i == 0 ? (order['customer_phone']?.toString() ?? '') : '',
-          i == 0 ? _paymentLabel(order['payment_method']) : '',
-          quantity,
-          productName,
-          parsedNotes.sin,
-          parsedNotes.extras,
-          unitPrice.toStringAsFixed(2),
-          subtotal.toStringAsFixed(2),
-          i == 0 ? orderTotal.toStringAsFixed(2) : '',
-        ].map(_csvCell).join(','),
-      );
-    }
-  }
-
-  buffer.writeln('');
-  buffer.writeln(
-    [
-      'TOTAL_EFECTIVO',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      stats.cash.toStringAsFixed(2),
-    ].map(_csvCell).join(','),
-  );
-  buffer.writeln(
-    [
-      'TOTAL_TRANSFERENCIA',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      stats.transfer.toStringAsFixed(2),
-    ].map(_csvCell).join(','),
-  );
-  buffer.writeln(
-    [
-      'TOTAL_INGRESOS_Q',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      stats.revenue.toStringAsFixed(2),
-    ].map(_csvCell).join(','),
-  );
-  buffer.writeln(
-    [
-      'TOTAL_GASTOS_Q',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      expenses.toStringAsFixed(2),
-    ].map(_csvCell).join(','),
-  );
-  buffer.writeln(
-    [
-      'BALANCE_NETO_Q',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      (stats.revenue - expenses).toStringAsFixed(2),
-    ].map(_csvCell).join(','),
-  );
-
-  if (expensesList.isNotEmpty) {
-    buffer.writeln('');
-    buffer.writeln(
-      'Categoria,Descripcion,Monto_Q,Metodo_Pago,Hora,Registrado_Por',
-    );
-    for (final expense in expensesList) {
-      final createdAt = _parseDate(expense['created_at']);
-      final amount = (expense['amount'] as num?)?.toDouble() ?? 0;
-      buffer.writeln(
-        [
-          expense['category']?.toString() ?? '',
-          expense['description']?.toString() ?? '',
-          amount.toStringAsFixed(2),
-          _paymentLabel(expense['payment_method']),
-          createdAt != null ? Formatters.dateTime(createdAt) : '',
-          expense['registered_by_name']?.toString() ?? '',
-        ].map(_csvCell).join(','),
-      );
-    }
-  }
-
-  return buffer.toString();
 }
 
 Future<void> _shareWhatsAppSummary({
@@ -449,35 +265,46 @@ Future<void> _shareWhatsAppSummary({
   }
 }
 
+ExcelClosingSummary _excelSummary(_ReportStats stats, double expenses) {
+  return ExcelClosingSummary(
+    totalOrders: stats.totalOrders,
+    cash: stats.cash,
+    transfer: stats.transfer,
+    localCount: stats.localCount,
+    localTotal: stats.localTotal,
+    takeawayCount: stats.takeawayCount,
+    takeawayTotal: stats.takeawayTotal,
+    deliveryCount: stats.deliveryCount,
+    deliveryTotal: stats.deliveryTotal,
+    expenses: expenses,
+  );
+}
+
 Future<void> _exportExcelCsv({
   required List<Map<String, dynamic>> orders,
   required DateTime cutoff,
+  Object? closureId,
   _ReportStats? stats,
   double expenses = 0,
   List<Map<String, dynamic>> expensesList = const [],
 }) async {
   final report = stats ?? _ReportStats.fromOrders(orders);
-  final csv = _buildCsv(
-    orders,
-    report,
-    expenses: expenses,
-    expensesList: expensesList,
+  final bytes = ExcelReportService().generateDailyClosingXlsx(
+    orders: orders,
+    cutoff: cutoff,
+    closureId: closureId,
+    summary: _excelSummary(report, expenses),
   );
-  final fileName = 'cierre_kotemal_${_fileDate(cutoff)}.csv';
-
-  final file = XFile.fromData(
-    Uint8List.fromList(utf8.encode(csv)),
-    mimeType: 'text/csv',
-    name: fileName,
-  );
+  final fileName = 'cierre_kotemal_${_fileDate(cutoff)}.xlsx';
+  final file = await createShareExcelFile(bytes: bytes, fileName: fileName);
 
   await SharePlus.instance.share(
     ShareParams(
       files: [file],
-      fileNameOverrides: [fileName],
+      fileNameOverrides: [file.name],
       subject: 'Cierre de caja K\'OTEMAL',
-      title: 'Detalle del cierre de caja',
-      text: 'Detalle del cierre de caja K\'OTEMAL.',
+      title: 'Detalle del cierre de caja en Excel',
+      text: 'Detalle del cierre de caja K\'OTEMAL en formato Excel.',
     ),
   );
 }
@@ -1070,6 +897,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
           await _exportExcelCsv(
             orders: orders,
             cutoff: DateTime.now(),
+            closureId: newClosureId,
             expenses: closedExpenses,
             expensesList: closedExpensesList,
           );
@@ -1840,148 +1668,61 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
 
     await _runReportAction(() async {
       final closureIds = closures.map((closure) => closure['id']).toList();
-      final data = await _supabase
-          .from('orders')
-          .select(
-            'id, closure_id, created_at, delivery_type, customer_phone, '
-            'payment_method, total, '
-            'order_items(quantity, unit_price, notes, products(name))',
-          )
-          .inFilter('closure_id', closureIds)
-          .order('closure_id', ascending: true)
-          .order('id', ascending: true);
+      final results = await Future.wait([
+        _supabase
+            .from('orders')
+            .select(
+              'id, closure_id, created_at, paid_at, delivery_type, '
+              'customer_phone, payment_method, total, '
+              'order_items(quantity, unit_price, notes, products(name))',
+            )
+            .inFilter('closure_id', closureIds)
+            .order('closure_id', ascending: true)
+            .order('id', ascending: true),
+        _supabase
+            .from('expenses')
+            .select(
+              'id, closure_id, amount, payment_method, category, description, '
+              'created_at, registered_by_name',
+            )
+            .inFilter('closure_id', closureIds)
+            .order('created_at', ascending: true),
+      ]);
 
-      final orders = (data as List).cast<Map<String, dynamic>>();
+      final orders = (results[0] as List).cast<Map<String, dynamic>>();
+      final expenses = (results[1] as List).cast<Map<String, dynamic>>();
       final totals = _HistoryTotals.fromClosures(closures);
-
-      final buffer = StringBuffer('\uFEFF');
-      buffer.writeln(
-        'Cierre_ID,Fecha_Cierre,Total_Ordenes,Efectivo_Q,'
-        'Transferencia_Q,Total_Q,Gastos_Q,Balance_Neto_Q,Notas',
+      final orderStats = _ReportStats.fromOrders(orders);
+      final stats = _ReportStats(
+        totalOrders: totals.orders,
+        cash: totals.cash,
+        transfer: totals.transfer,
+        localCount: orderStats.localCount,
+        localTotal: orderStats.localTotal,
+        takeawayCount: orderStats.takeawayCount,
+        takeawayTotal: orderStats.takeawayTotal,
+        deliveryCount: orderStats.deliveryCount,
+        deliveryTotal: orderStats.deliveryTotal,
       );
-
-      for (final closure in closures) {
-        final date = _parseDate(closure['closure_date']);
-        final total = (closure['total_revenue'] as num?)?.toDouble() ?? 0;
-        final expenses = (closure['total_expenses'] as num?)?.toDouble() ?? 0;
-        buffer.writeln(
-          [
-            closure['id'],
-            date != null
-                ? _shortDate(date)
-                : (closure['closure_date']?.toString() ?? ''),
-            (closure['total_orders'] as num?)?.toInt() ?? 0,
-            ((closure['total_cash'] as num?)?.toDouble() ?? 0)
-                .toStringAsFixed(2),
-            ((closure['total_transfer'] as num?)?.toDouble() ?? 0)
-                .toStringAsFixed(2),
-            total.toStringAsFixed(2),
-            expenses.toStringAsFixed(2),
-            (total - expenses).toStringAsFixed(2),
-            closure['notes']?.toString() ?? '',
-          ].map(_csvCell).join(','),
-        );
-      }
-
-      buffer.writeln(
-        [
-          'TOTAL_ACUMULADO',
-          '',
-          totals.orders,
-          totals.cash.toStringAsFixed(2),
-          totals.transfer.toStringAsFixed(2),
-          totals.revenue.toStringAsFixed(2),
-          totals.expenses.toStringAsFixed(2),
-          totals.netRevenue.toStringAsFixed(2),
-          '',
-        ].map(_csvCell).join(','),
+      final bytes = ExcelReportService().generateConsolidatedXlsx(
+        orders: orders,
+        closures: closures,
+        expenses: expenses,
+        generatedAt: DateTime.now(),
+        periodLabel: '$_selectedRange (${_closureDateRangeLabel(closures)})',
+        summary: _excelSummary(stats, totals.expenses),
       );
-      buffer.writeln();
-
-      buffer.writeln(
-        'Cierre_ID,Orden,Fecha_Hora,Modalidad,Telefono,Metodo_Pago,'
-        'Cantidad,Platillo,Sin_Ingredientes,Extras_Notas,Precio_Unit_Q,'
-        'Subtotal_Q,Total_Orden_Q',
-      );
-
-      for (final order in orders) {
-        final createdAt = _parseDate(order['created_at']);
-        final orderTotal = (order['total'] as num?)?.toDouble() ?? 0;
-        final items = order['order_items'];
-        final itemList = items is List ? items : <dynamic>[];
-
-        if (itemList.isEmpty) {
-          buffer.writeln(
-            [
-              order['closure_id'],
-              '#${order['id']}',
-              createdAt != null ? Formatters.dateTime(createdAt) : '',
-              _deliveryLabel(order['delivery_type']),
-              order['customer_phone']?.toString() ?? '',
-              _paymentLabel(order['payment_method']),
-              '',
-              'Sin platillos',
-              '',
-              '',
-              '',
-              '',
-              orderTotal.toStringAsFixed(2),
-            ].map(_csvCell).join(','),
-          );
-          continue;
-        }
-
-        for (var i = 0; i < itemList.length; i++) {
-          final raw = itemList[i];
-          final item = raw is Map
-              ? Map<String, dynamic>.from(raw)
-              : <String, dynamic>{};
-          final product = item['products'];
-          final productName = product is Map
-              ? (product['name']?.toString() ?? 'Producto')
-              : 'Producto';
-          final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
-          final unitPrice = (item['unit_price'] as num?)?.toDouble() ?? 0;
-          final subtotal = quantity * unitPrice;
-          final parsedNotes = _parseItemNotesForCsv(item['notes']?.toString());
-
-          buffer.writeln(
-            [
-              order['closure_id'],
-              '#${order['id']}',
-              i == 0 && createdAt != null
-                  ? Formatters.dateTime(createdAt)
-                  : '',
-              i == 0 ? _deliveryLabel(order['delivery_type']) : '',
-              i == 0 ? (order['customer_phone']?.toString() ?? '') : '',
-              i == 0 ? _paymentLabel(order['payment_method']) : '',
-              quantity,
-              productName,
-              parsedNotes.sin,
-              parsedNotes.extras,
-              unitPrice.toStringAsFixed(2),
-              subtotal.toStringAsFixed(2),
-              i == 0 ? orderTotal.toStringAsFixed(2) : '',
-            ].map(_csvCell).join(','),
-          );
-        }
-      }
-
       final fileName =
-          'historial_cierres_kotemal_${_fileDate(DateTime.now())}.csv';
-      final file = XFile.fromData(
-        Uint8List.fromList(utf8.encode(buffer.toString())),
-        mimeType: 'text/csv',
-        name: fileName,
-      );
+          'historial_cierres_kotemal_${_fileDate(DateTime.now())}.xlsx';
+      final file = await createShareExcelFile(bytes: bytes, fileName: fileName);
 
       await SharePlus.instance.share(
         ShareParams(
           files: [file],
-          fileNameOverrides: [fileName],
+          fileNameOverrides: [file.name],
           subject: 'Historial consolidado de caja K\'OTEMAL',
-          title: 'Historial consolidado de caja',
-          text: 'Historial consolidado de cierres de caja K\'OTEMAL.',
+          title: 'Historial consolidado de caja en Excel',
+          text: 'Historial consolidado de cierres K\'OTEMAL en formato Excel.',
         ),
       );
     });
@@ -2522,6 +2263,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
       () => _exportExcelCsv(
         orders: _orders,
         cutoff: _cutoff,
+        closureId: widget.closure['id'],
         stats: _stats,
         expenses: totalExpenses,
         expensesList: _expenses,
