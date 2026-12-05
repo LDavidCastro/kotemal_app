@@ -161,9 +161,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         return ListTile(
                           isThreeLine: true,
                           leading: const Icon(Icons.delivery_dining, color: AppColors.secondary),
-                          title: Text('Orden #$id', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          title: Text(
+                            '$date · $type · ${Formatters.currency(total)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
                           subtitle: Text(
-                            '$date · $type\nTotal: ${Formatters.currency(total)} · Estado: ${st.toString().toUpperCase()}',
+                            'Estado: ${st.toString().toUpperCase()}',
                           ),
                           trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                           onTap: () {

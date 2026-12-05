@@ -1122,7 +1122,9 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
             ),
           )
         else
-          ..._paidOrders.map(_buildOrderTile),
+          ..._paidOrders.asMap().entries.map(
+                (entry) => _buildOrderTile(entry.value, entry.key + 1),
+              ),
       ],
     );
   }
@@ -1329,7 +1331,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     );
   }
 
-  Widget _buildOrderTile(Map<String, dynamic> order) {
+  Widget _buildOrderTile(Map<String, dynamic> order, int dailyNumber) {
     final id = order['id'];
     final total = (order['total'] ?? 0).toDouble();
     final method = order['payment_method'];
@@ -1346,7 +1348,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
             color: isCash ? Colors.green : Colors.blue,
           ),
         ),
-        title: Text('Orden #$id'),
+        title: Text('#$dailyNumber · Global #$id'),
         subtitle: Text(
           '${_paymentLabel(method)} · ${_deliveryLabel(order['delivery_type'])}'
           '${paidAt != null ? ' · ${Formatters.dateTime(paidAt)}' : ''}',
@@ -2458,7 +2460,9 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
             ),
           )
         else
-          ..._orders.map(_buildOrderCard),
+          ..._orders.asMap().entries.map(
+                (entry) => _buildOrderCard(entry.value, entry.key + 1),
+              ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
@@ -2709,7 +2713,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     );
   }
 
-  Widget _buildOrderCard(Map<String, dynamic> order) {
+  Widget _buildOrderCard(Map<String, dynamic> order, int dailyNumber) {
     final paidAt = _parseDate(order['paid_at']);
     final total = (order['total'] as num?)?.toDouble() ?? 0;
     final isCash = order['payment_method'] == 'efectivo';
@@ -2739,7 +2743,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Orden #${order['id']}',
+                        '#$dailyNumber · Global #${order['id']}',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       Text(

@@ -182,13 +182,13 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         final ordersFuture = isGuest
             ? Supabase.instance.client
                 .from('orders')
-                .select('id, total, status, delivery_type, created_at')
+                .select('id, total, status, delivery_type, created_at, customer_name')
                 .inFilter('id', guestOrderIds)
                 .gte('created_at', startOfDayIso)
                 .order('id', ascending: false)
             : Supabase.instance.client
                 .from('orders')
-                .select('id, total, status, delivery_type, created_at')
+                .select('id, total, status, delivery_type, created_at, customer_name')
                 .eq('customer_id', currentUser.id)
                 .gte('created_at', startOfDayIso)
                 .order('id', ascending: false);
@@ -289,6 +289,16 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                                 'pendiente';
                         final st = rawStatus.toUpperCase();
                         final type = ord['delivery_type'] ?? 'domicilio';
+                        final customerName =
+                            ord['customer_name']?.toString().trim() ?? '';
+                        final modeLabel = type == 'domicilio'
+                            ? 'A Domicilio'
+                            : (type == 'local' ? 'En Mesa' : 'Para Llevar');
+                        final titleText = [
+                          if (customerName.isNotEmpty) customerName,
+                          modeLabel,
+                          'Q$total',
+                        ].join(' • ');
 
                         return ListTile(
                           leading: CircleAvatar(
@@ -303,7 +313,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                             ),
                           ),
                           title: Text(
-                            'Orden #$id - Q$total',
+                            titleText,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
@@ -1316,19 +1326,17 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
   }
 
   Widget _buildActiveBanner(List<Map<String, dynamic>> activeOrders) {
-    final first = activeOrders.first;
-    final firstId = first['id'];
-    final firstStatus = _statusLabel(_statusOf(first));
+    final firstStatus = _statusLabel(_statusOf(activeOrders.first));
 
     final String mainText;
     final String subtitle;
     if (activeOrders.length == 1) {
-      mainText = 'Orden #$firstId · $firstStatus';
+      mainText = 'Tu pedido: $firstStatus';
       subtitle = 'Toca para seguir tu pedido en tiempo real';
     } else {
       mainText = 'Tienes ${activeOrders.length} pedidos hoy';
       subtitle = activeOrders
-          .map((o) => '#${o['id']} ${_statusLabel(_statusOf(o))}')
+          .map((o) => _statusLabel(_statusOf(o)))
           .join('  ·  ');
     }
 

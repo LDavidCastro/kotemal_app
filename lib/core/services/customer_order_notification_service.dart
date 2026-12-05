@@ -95,7 +95,7 @@ class CustomerOrderNotificationService {
     final rawId = order['id'];
     if (rawId is! int) return;
 
-    final message = _messageFor(normalized, rawId, order);
+    final message = _messageFor(normalized, order);
     if (message == null) return;
 
     try {
@@ -130,7 +130,6 @@ class CustomerOrderNotificationService {
 
   (String, String)? _messageFor(
     String status,
-    int orderId,
     Map<String, dynamic> order,
   ) {
     final deliveryType =
@@ -139,24 +138,24 @@ class CustomerOrderNotificationService {
     switch (status) {
       case 'en cocina':
         return (
-          '🍳 Orden #$orderId en preparación',
+          '🍳 Tu pedido está en preparación',
           "La cocina de K'OTEMAL ya está preparando tu pedido.",
         );
       case 'listo':
         return (
-          '✅ ¡Orden #$orderId lista!',
+          '✅ ¡Tu pedido está listo!',
           deliveryType == 'para_llevar'
               ? 'Tu pedido está listo para recoger en mostrador.'
               : 'Tu pedido ya está listo.',
         );
       case 'en camino':
         return (
-          '🛵 ¡Orden #$orderId va en camino!',
+          '🛵 ¡Tu pedido va en camino!',
           'El repartidor va rumbo a tu dirección. Toca para verlo en el mapa.',
         );
       case 'entregado':
         return (
-          '🎉 Orden #$orderId entregada',
+          '🎉 Tu pedido fue entregado',
           "¡Buen provecho! Gracias por pedir en K'OTEMAL.",
         );
       default:

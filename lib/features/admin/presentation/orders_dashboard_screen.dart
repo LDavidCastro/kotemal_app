@@ -103,7 +103,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Orden #$orderId cobrada y entregada '
+            'Global #$orderId cobrada y entregada '
             '(${method == 'efectivo' ? 'Efectivo' : 'Transferencia'}).',
           ),
         ),
@@ -130,7 +130,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'MÃ©todo de pago - Orden #$orderId',
+                'Método de pago - Global #$orderId',
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
@@ -237,6 +237,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
   Future<void> _showOrderDetailsModal(
     int orderId,
     Map<String, dynamic> order,
+    int dailyNumber,
   ) async {
     await showModalBottomSheet(
       context: context,
@@ -247,6 +248,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       ),
       builder: (_) => _OrderDetailsSheet(
         orderId: orderId,
+        dailyNumber: dailyNumber,
         order: order,
         supabase: _supabase,
         onUpdateStatus: _updateStatus,
@@ -295,6 +297,26 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
               !createdAt.isBefore(start) &&
               createdAt.isBefore(end);
         }
+
+        // Correlativo del día: 1, 2, 3... según la hora de creación.
+        final todayOrders = allOrders.where(createdToday).toList()
+          ..sort((a, b) {
+            final aDate = DateTime.tryParse(
+                  a['created_at']?.toString() ?? '',
+                )?.toLocal() ??
+                DateTime.utc(1970);
+            final bDate = DateTime.tryParse(
+                  b['created_at']?.toString() ?? '',
+                )?.toLocal() ??
+                DateTime.utc(1970);
+            final cmp = aDate.compareTo(bDate);
+            if (cmp != 0) return cmp;
+            return (a['id'] as int).compareTo(b['id'] as int);
+          });
+        final dailyNumbers = <int, int>{
+          for (var i = 0; i < todayOrders.length; i++)
+            todayOrders[i]['id'] as int: i + 1,
+        };
 
         final pendientes =
             allOrders.where((o) => o['status'] == 'pendiente').toList();
@@ -385,22 +407,27 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                         _buildOrdersList(
                           pendientes,
                           'No hay pedidos pendientes.',
+                          dailyNumbers,
                         ),
                         _buildOrdersList(
                           enCocina,
                           'No hay pedidos en cocina.',
+                          dailyNumbers,
                         ),
                         _buildOrdersList(
                           listos,
                           'No hay pedidos listos para entregar.',
+                          dailyNumbers,
                         ),
                         _buildOrdersList(
                           enCamino,
                           'No hay pedidos en camino hoy.',
+                          dailyNumbers,
                         ),
                         _buildOrdersList(
                           historialHoy,
                           'No hay pedidos en el historial de hoy.',
+                          dailyNumbers,
                         ),
                       ],
                     ),
@@ -412,6 +439,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
   Widget _buildOrdersList(
     List<Map<String, dynamic>> orders,
     String emptyMessage,
+    Map<int, int> dailyNumbers,
   ) {
     if (orders.isEmpty) {
       return Center(
@@ -426,7 +454,13 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       padding: const EdgeInsets.all(16),
       itemCount: orders.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
-      itemBuilder: (context, index) => _buildOrderCard(orders[index]),
+      itemBuilder: (context, index) {
+        final order = orders[index];
+        return _buildOrderCard(
+          order,
+          dailyNumbers[order['id'] as int] ?? 0,
+        );
+      },
     );
   }
 
@@ -500,7 +534,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
     );
   }
 
-  Widget _buildOrderCard(Map<String, dynamic> order) {
+  Widget _buildOrderCard(Map<String, dynamic> order, int dailyNumber) {
     final orderId = order['id'] as int;
     final status = (order['status'] ?? 'pendiente') as String;
     final rawTotal = order['total'];
@@ -594,7 +628,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
-        onTap: () => _showOrderDetailsModal(orderId, order), // Tocar la tarjeta abre el detalle de productos
+        onTap: () => _showOrderDetailsModal(orderId, order, dailyNumber), // Tocar la tarjeta abre el detalle de productos
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(
@@ -607,13 +641,28 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Orden #$orderId',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.textPrimary,
-                          ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 2,
+                          children: [
+                            Text(
+                              'Orden del día #${dailyNumber > 0 ? dailyNumber : '—'}',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Global #$orderId',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black45,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Container(
@@ -887,6 +936,7 @@ String _toggleItemPreparedNotes(String? notes, bool prepared) {
 /// Modal de detalle de una orden con verificación platillo por platillo.
 class _OrderDetailsSheet extends StatefulWidget {
   final int orderId;
+  final int dailyNumber;
   final Map<String, dynamic> order;
   final SupabaseClient supabase;
   final Future<void> Function(int orderId, String newStatus) onUpdateStatus;
@@ -894,6 +944,7 @@ class _OrderDetailsSheet extends StatefulWidget {
 
   const _OrderDetailsSheet({
     required this.orderId,
+    required this.dailyNumber,
     required this.order,
     required this.supabase,
     required this.onUpdateStatus,
@@ -1501,12 +1552,27 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              'Orden #$orderId',
-                              style: const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.bold,
-                              ),
+                            Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 10,
+                              runSpacing: 2,
+                              children: [
+                                Text(
+                                  'Orden del día #${widget.dailyNumber > 0 ? widget.dailyNumber : '—'}',
+                                  style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                Text(
+                                  'Global #$orderId',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    color: Colors.black45,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 4),
                             Row(

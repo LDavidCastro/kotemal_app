@@ -92,9 +92,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: Text(
-          "K'OTEMAL - Orden #${widget.orderId}",
-          style: const TextStyle(color: Colors.white),
+        title: const Text(
+          "K'OTEMAL - Seguimiento",
+          style: TextStyle(color: Colors.white),
         ),
         backgroundColor: AppColors.secondary,
         foregroundColor: Colors.white,

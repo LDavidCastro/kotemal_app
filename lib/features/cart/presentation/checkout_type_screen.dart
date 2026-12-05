@@ -235,7 +235,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
           SnackBar(
             backgroundColor: Colors.green.shade700,
             content: Text(
-              '✓ Orden #$orderId enviada a cocina',
+              '✓ Pedido enviado a cocina',
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
