@@ -53,9 +53,15 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "startBackgroundService" -> {
                         try {
+                            val title = call.argument<String>("title")
+                            val text = call.argument<String>("text")
+                            val intent = Intent(this, KotemalAlertForegroundService::class.java).apply {
+                                putExtra("title", title)
+                                putExtra("text", text)
+                            }
                             ContextCompat.startForegroundService(
                                 this,
-                                Intent(this, KotemalAlertForegroundService::class.java)
+                                intent
                             )
                             result.success(true)
                         } catch (e: Exception) {

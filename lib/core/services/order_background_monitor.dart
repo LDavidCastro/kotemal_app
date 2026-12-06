@@ -26,6 +26,8 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   Set<int> _knownOrderIds = <int>{};
   final Map<int, String> _lastOrderStatuses = <int, String>{};
   bool _initialOrdersLoaded = false;
+  bool _hasActiveCustomerOrders = false;
+  bool _isAppInBackground = false;
   StreamSubscription<List<Map<String, dynamic>>>? _subscription;
   Timer? _backgroundPollTimer;
   bool _observerRegistered = false;
@@ -41,6 +43,9 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       _role == 'repartidor' || _allowedModules.contains('rutas');
 
   bool get _isWorkerRole => _isKitchenRole || _isDriverRole;
+
+  bool get _shouldMonitorInBackground =>
+      _isWorkerRole || _hasActiveCustomerOrders;
 
   Future<void> start() async {
     if (_started) return;
@@ -61,17 +66,21 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
+      _isAppInBackground = true;
       _startBackgroundPolling();
     } else if (state == AppLifecycleState.resumed) {
+      _isAppInBackground = false;
       _stopBackgroundPolling();
+      if (!_isWorkerRole) unawaited(_stopWorkerService());
     }
   }
 
   void _startBackgroundPolling() {
-    if (!_isWorkerRole) return;
+    if (!_shouldMonitorInBackground) return;
+    unawaited(_startBackgroundService());
     if (_backgroundPollTimer != null) return;
     _backgroundPollTimer = Timer.periodic(
-      const Duration(seconds: 15),
+      const Duration(seconds: 5),
       (_) => _pollOrdersInBackground(),
     );
   }
@@ -82,19 +91,34 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   }
 
   Future<void> _pollOrdersInBackground() async {
-    if (!_isWorkerRole) return;
+    if (!_shouldMonitorInBackground) return;
 
     try {
-      final orders = await Supabase.instance.client
-          .from('orders')
-          .select()
-          .order('id', ascending: false)
-          .limit(20);
+      final client = Supabase.instance.client;
+      var query = client.from('orders').select();
+      if (!_isWorkerRole) {
+        if (_currentUserId != null) {
+          query = query.eq('customer_id', _currentUserId!);
+        } else {
+          try {
+            _guestOrderIds = (await GuestOrdersService.getSavedOrderIds())
+                .toSet();
+          } catch (_) {}
+          if (_guestOrderIds.isEmpty) {
+            await _onOrders(const <Map<String, dynamic>>[]);
+            return;
+          }
+          query = query.inFilter('id', _guestOrderIds.toList());
+        }
+      }
+
+      final orders = await query.order('id', ascending: false).limit(20);
 
       final alertsBefore = _alertCounter;
       await _onOrders(orders);
 
-      if (_alertCounter != alertsBefore) {
+      if (_alertCounter != alertsBefore &&
+          (_isWorkerRole || _hasActiveCustomerOrders)) {
         await _nativePing();
       }
     } catch (e) {
@@ -124,6 +148,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       _subscription = null;
       _knownOrderIds.clear();
       _lastOrderStatuses.clear();
+      _hasActiveCustomerOrders = false;
       _initialOrdersLoaded = false;
       _subscribe();
     }
@@ -181,8 +206,22 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       }
     } catch (_) {}
 
+    await _startBackgroundService();
+  }
+
+  Future<void> _startBackgroundService() async {
+    final arguments = _isWorkerRole
+        ? <String, String>{
+            'title': "K'OTEMAL Activo",
+            'text': 'Escuchando nuevos pedidos en tiempo real',
+          }
+        : <String, String>{
+            'title': "K'OTEMAL · Tu Pedido",
+            'text': 'Siguiendo el estado de tu pedido en tiempo real',
+          };
+
     try {
-      await _channel.invokeMethod('startBackgroundService');
+      await _channel.invokeMethod('startBackgroundService', arguments);
     } catch (_) {}
   }
 
@@ -212,6 +251,8 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       } catch (_) {}
     }
 
+    _updateHasActiveCustomerOrders(orders);
+
     if (!_initialOrdersLoaded) {
       _knownOrderIds = {
         for (final order in orders)
@@ -224,6 +265,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
         }
       }
       _initialOrdersLoaded = true;
+      await _syncCustomerBackgroundMonitoring();
       return;
     }
 
@@ -322,6 +364,38 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       if (id is int) {
         _lastOrderStatuses[id] = (order['status'] ?? '').toString();
       }
+    }
+
+    await _syncCustomerBackgroundMonitoring();
+  }
+
+  void _updateHasActiveCustomerOrders(List<Map<String, dynamic>> orders) {
+    if (_isWorkerRole) {
+      _hasActiveCustomerOrders = false;
+      return;
+    }
+
+    const activeStatuses = {'pendiente', 'en cocina', 'listo', 'en camino'};
+    _hasActiveCustomerOrders = orders.any((order) {
+      final id = order['id'];
+      if (id is! int) return false;
+
+      final isMine =
+          (_currentUserId != null && order['customer_id'] == _currentUserId) ||
+          _guestOrderIds.contains(id);
+      final status = (order['status'] ?? '').toString().trim().toLowerCase();
+      return isMine && activeStatuses.contains(status) && _isFromToday(order);
+    });
+  }
+
+  Future<void> _syncCustomerBackgroundMonitoring() async {
+    if (_isWorkerRole) return;
+
+    if (!_hasActiveCustomerOrders) {
+      _stopBackgroundPolling();
+      await _stopWorkerService();
+    } else if (_isAppInBackground) {
+      _startBackgroundPolling();
     }
   }
 

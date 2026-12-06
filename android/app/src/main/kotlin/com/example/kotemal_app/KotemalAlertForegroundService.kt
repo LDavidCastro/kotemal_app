@@ -39,13 +39,20 @@ class KotemalAlertForegroundService : Service() {
     private var pingWakeLock: PowerManager.WakeLock? = null
     private var alertRingtone: Ringtone? = null
     private var audioManager: AudioManager? = null
+    private var currentTitle: String? = null
+    private var currentText: String? = null
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForegroundWithNotification()
+        val title = intent?.getStringExtra("title") ?: currentTitle ?: "K'OTEMAL Activo"
+        val text = intent?.getStringExtra("text") ?: currentText
+            ?: "Escuchando nuevos pedidos en tiempo real"
+        currentTitle = title
+        currentText = text
+        startForegroundWithNotification(title, text)
         acquireWakeLock()
 
         if (intent?.action == ACTION_ALERT_PING) {
@@ -55,12 +62,12 @@ class KotemalAlertForegroundService : Service() {
         return START_STICKY
     }
 
-    private fun startForegroundWithNotification() {
+    private fun startForegroundWithNotification(title: String, text: String) {
         createNotificationChannel()
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("K'OTEMAL Activo")
-            .setContentText("Escuchando nuevos pedidos en tiempo real")
+            .setContentTitle(title)
+            .setContentText(text)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
