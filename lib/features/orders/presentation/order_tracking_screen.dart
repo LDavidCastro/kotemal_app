@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/map_style_selector.dart';
 
 class OrderTrackingScreen extends StatefulWidget {
   final int orderId;
@@ -21,6 +22,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   final LatLng _restaurantLocation = const LatLng(14.643973, -91.120232);
 
   List<LatLng> _routePoints = [];
+  MapTileStyle _mapTileStyle = MapTileStyle.standard;
   LatLng? _lastRoutedOrigin;
   int _etaMinutes = 0;
   double _distanceKm = 0;
@@ -426,8 +428,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       ),
                       children: [
                         TileLayer(
-                          urlTemplate:
-                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                          urlTemplate: _mapTileStyle.urlTemplate,
                           userAgentPackageName: 'com.kotemal.app',
                         ),
                         PolylineLayer(
@@ -483,6 +484,15 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                           ],
                         ),
                       ],
+                    ),
+                    Positioned(
+                      top: 64,
+                      right: 12,
+                      child: MapStyleSelector(
+                        onChanged: (style) {
+                          setState(() => _mapTileStyle = style);
+                        },
+                      ),
                     ),
                     if (_etaMinutes > 0)
                       Positioned(

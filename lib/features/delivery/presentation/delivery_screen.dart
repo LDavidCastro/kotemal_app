@@ -10,6 +10,7 @@ import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/map_style_selector.dart';
 import '../../auth/presentation/auth_screen.dart';
 import '../../cart/presentation/cart_controller.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
@@ -31,6 +32,7 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
 
   // Coordenadas base del local en Sololá
   LatLng _selectedLocation = const LatLng(14.643973, -91.120232);
+  MapTileStyle _mapTileStyle = MapTileStyle.standard;
   bool _isLoadingGps = false;
   bool _isSendingOrder = false;
   bool _isLocationConfirmed = false;
@@ -326,14 +328,22 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
                   ),
                   children: [
                     TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      urlTemplate: _mapTileStyle.urlTemplate,
                       userAgentPackageName: 'com.kotemal.app',
                     ),
                   ],
                 ),
                 _buildCenterPin(),
                 _buildStatusBanner(),
+                Positioned(
+                  top: 76,
+                  right: 16,
+                  child: MapStyleSelector(
+                    onChanged: (style) {
+                      setState(() => _mapTileStyle = style);
+                    },
+                  ),
+                ),
                 Positioned(
                   top: 16,
                   right: 16,
