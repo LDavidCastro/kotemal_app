@@ -14,8 +14,9 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
 
   static final OrderBackgroundMonitor instance = OrderBackgroundMonitor._();
 
-  static const MethodChannel _channel =
-      MethodChannel('kotemal/background_alerts');
+  static const MethodChannel _channel = MethodChannel(
+    'kotemal/background_alerts',
+  );
 
   bool _started = false;
   String? _role;
@@ -233,12 +234,12 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       final status = (order['status'] ?? '').toString().trim().toLowerCase();
       final previousStatus = _lastOrderStatuses[id];
       final isNew = !_knownOrderIds.contains(id);
-      final isDelivery =
-          (order['delivery_type'] ?? 'domicilio') == 'domicilio';
+      final isDelivery = (order['delivery_type'] ?? 'domicilio') == 'domicilio';
       final driverId = order['delivery_driver_id'];
       final rawCustomerName = (order['customer_name'] ?? '').toString().trim();
-      final customerName =
-          rawCustomerName.isEmpty ? 'cliente sin nombre' : rawCustomerName;
+      final customerName = rawCustomerName.isEmpty
+          ? 'cliente sin nombre'
+          : rawCustomerName;
 
       if (_isKitchenRole) {
         if (isNew && status == 'pendiente') {
@@ -259,8 +260,10 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
           _alertCounter++;
         }
 
-        final previousStatusLower =
-            (previousStatus ?? '').toString().trim().toLowerCase();
+        final previousStatusLower = (previousStatus ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
 
         if (isDelivery &&
             previousStatusLower != 'listo' &&
@@ -273,26 +276,30 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
           _alertCounter++;
         }
       } else {
-        final isMine = (_currentUserId != null &&
+        final isMine =
+            (_currentUserId != null &&
                 order['customer_id'] == _currentUserId) ||
             _guestOrderIds.contains(id);
-        final previousStatusLower =
-            (previousStatus ?? '').toString().trim().toLowerCase();
+        final previousStatusLower = (previousStatus ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
 
         if (isMine && _isFromToday(order) && previousStatusLower != status) {
           // Notificación nativa del sistema para el cliente.
-          await CustomerOrderNotificationService.instance
-              .notifyStatusChange(order, status);
+          await CustomerOrderNotificationService.instance.notifyStatusChange(
+            order,
+            status,
+          );
 
           if (!isDelivery && status == 'listo') {
             OrderAlertService.instance.announceCustom(
-              message: '¡Tu orden número $id ya está lista!',
+              message: '¡Tu pedido ya está listo!',
             );
             _alertCounter++;
           } else if (isDelivery && status == 'en camino') {
             OrderAlertService.instance.announceCustom(
-              message:
-                  '¡Tu repartidor ya va en camino con tu orden número $id!',
+              message: '¡Tu repartidor ya va en camino con tu pedido!',
             );
             _alertCounter++;
           } else if (status == 'entregado') {

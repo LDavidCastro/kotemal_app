@@ -590,6 +590,12 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
         ? Icons.takeout_dining
         : Icons.delivery_dining;
     final hasNotes = notes.isNotEmpty && notes != 'Sin referencias';
+    final deliveryColor = switch (deliveryType) {
+      'local' => Colors.indigo,
+      'para_llevar' => Colors.teal,
+      'domicilio' => Colors.deepOrange,
+      _ => AppColors.secondary,
+    };
 
     // Selector de estado tipo píldora, usado en el pie de la tarjeta.
     final statusSelector = Container(
@@ -614,13 +620,29 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
             fontWeight: FontWeight.bold,
             color: AppColors.textPrimary,
           ),
-          items: const [
-            DropdownMenuItem(value: 'pendiente', child: Text('Pendiente')),
-            DropdownMenuItem(value: 'en cocina', child: Text('En cocina')),
-            DropdownMenuItem(value: 'listo', child: Text('Listo')),
-            DropdownMenuItem(value: 'en camino', child: Text('En camino')),
-            DropdownMenuItem(value: 'entregado', child: Text('Entregado')),
-            DropdownMenuItem(value: 'cancelado', child: Text('Cancelado')),
+          items: [
+            const DropdownMenuItem(
+              value: 'pendiente',
+              child: Text('Pendiente'),
+            ),
+            const DropdownMenuItem(
+              value: 'en cocina',
+              child: Text('En cocina'),
+            ),
+            const DropdownMenuItem(value: 'listo', child: Text('Listo')),
+            if (deliveryType == 'domicilio')
+              const DropdownMenuItem(
+                value: 'en camino',
+                child: Text('En camino'),
+              ),
+            const DropdownMenuItem(
+              value: 'entregado',
+              child: Text('Entregado'),
+            ),
+            const DropdownMenuItem(
+              value: 'cancelado',
+              child: Text('Cancelado'),
+            ),
           ],
           onChanged: (val) {
             if (val == null || val == status) return;
@@ -642,7 +664,10 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE6DDD4)),
+        side: BorderSide(
+          color: deliveryColor.withValues(alpha: 0.45),
+          width: 1.5,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -1034,6 +1059,18 @@ class _EstimatedReadyControlState extends State<_EstimatedReadyControl> {
     final estimatedReadyAt = _estimatedReadyAt;
     if (estimatedReadyAt == null) return const SizedBox.shrink();
 
+    final now = DateTime.now();
+    final status = (widget.order['status'] ?? 'pendiente').toString();
+    final showCountdown = status != 'entregado' && status != 'cancelado';
+    final isLate = showCountdown && !estimatedReadyAt.isAfter(now);
+    final remainingMinutes = estimatedReadyAt.difference(now).inMinutes;
+    final countdownLabel = !showCountdown
+        ? ''
+        : isLate
+        ? ' (¡Atrasado ${remainingMinutes.abs()} min!)'
+        : ' (en $remainingMinutes min)';
+    final estimatedColor = isLate ? Colors.red.shade700 : AppColors.secondary;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -1048,14 +1085,14 @@ class _EstimatedReadyControlState extends State<_EstimatedReadyControl> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.schedule, size: 17, color: AppColors.secondary),
+              Icon(Icons.schedule, size: 17, color: estimatedColor),
               const SizedBox(width: 6),
               Text(
-                'Est. ${Formatters.time12h(estimatedReadyAt)}',
-                style: const TextStyle(
+                'Est. ${Formatters.time12h(estimatedReadyAt)}$countdownLabel',
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.bold,
-                  color: AppColors.secondary,
+                  color: estimatedColor,
                 ),
               ),
             ],

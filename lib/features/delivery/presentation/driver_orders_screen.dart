@@ -363,7 +363,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     try {
       await _supabase.from('orders').update({
         'delivery_driver_id': null,
-        'status': 'en cocina',
+        'status': 'listo',
       }).eq('id', orderId);
 
       _removeActiveOrder(orderId);
@@ -1370,7 +1370,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: status == 'listo'
                                 ? Colors.green.shade700
-                                : AppColors.primary,
+                                : Colors.grey.shade400,
                             foregroundColor: Colors.white,
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -1382,9 +1382,22 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          onPressed: () => _startDelivery(orderId),
-                          icon: const Icon(Icons.two_wheeler, size: 16),
-                          label: const Text('Iniciar Entrega'),
+                          onPressed: status == 'listo'
+                              ? () => _startDelivery(orderId)
+                              : () => _snack(
+                                  'El pedido aún no está marcado como listo en cocina',
+                                ),
+                          icon: Icon(
+                            status == 'listo'
+                                ? Icons.two_wheeler
+                                : Icons.hourglass_top,
+                            size: 16,
+                          ),
+                          label: Text(
+                            status == 'listo'
+                                ? 'Iniciar Entrega'
+                                : 'Esperando cocina...',
+                          ),
                         )
                     ] else if (isOtherDriver) ...[
                       if (_isAdmin) ...[
