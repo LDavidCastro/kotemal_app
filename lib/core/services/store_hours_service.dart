@@ -146,21 +146,29 @@ class StoreHoursService {
   DateTime? _lastFetchAt;
   Future<StoreHoursSettings>? _pendingRequest;
 
-  /// Escucha los cambios de la fila operativa sin esperar la caché de consulta.
-  Stream<StoreHoursSettings> watchStoreSettings() {
-    return Supabase.instance.client
-        .from('store_settings')
-        .stream(primaryKey: ['id'])
-        .eq('id', 1)
-        .map((rows) {
-          if (rows.isEmpty) {
-            return _cachedSettings ?? const StoreHoursSettings();
-          }
-          final settings = StoreHoursSettings.fromMap(rows.first);
-          _cachedSettings = settings;
-          _lastFetchAt = DateTime.now();
-          return settings;
-        });
+  /// Entrega primero el valor actual y después los cambios de Realtime.
+  Stream<StoreHoursSettings> watchStoreSettings() async* {
+    final cachedSettings = _cachedSettings;
+    if (cachedSettings != null) yield cachedSettings;
+
+    final initialSettings = await getSettings();
+    yield initialSettings;
+
+    try {
+      final realtimeSettings = Supabase.instance.client
+          .from('store_settings')
+          .stream(primaryKey: ['id'])
+          .eq('id', 1);
+      await for (final rows in realtimeSettings) {
+        if (rows.isEmpty) continue;
+        final settings = StoreHoursSettings.fromMap(rows.first);
+        _cachedSettings = settings;
+        _lastFetchAt = DateTime.now();
+        yield settings;
+      }
+    } catch (error) {
+      debugPrint('No se pudo escuchar store_settings en tiempo real: $error');
+    }
   }
 
   Stream<StoreHoursStatus> watchStoreStatus() {

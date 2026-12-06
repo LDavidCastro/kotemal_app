@@ -645,80 +645,99 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         ),
         body: Column(
           children: [
-            if (isPosStaff) _buildPosModeBanner(context, ref),
-            StreamBuilder<StoreHoursStatus>(
-              stream: _storeHoursStream,
-              builder: (context, snapshot) {
-                final status = snapshot.data;
-                if (status == null || status.isOpen) {
-                  return const SizedBox.shrink();
-                }
-                return _StoreHoursBanner(status: status);
-              },
-            ),
             Expanded(
-              child: menuAsync.when(
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (err, stack) => Center(child: Text('Error: $err')),
-                data: (products) {
-                  return Column(
-                    children: [
-                      if (showPointsBanner)
-                        _buildPointsBanner(context, userPoints, bestReward),
-                      Expanded(
-                        child: TabBarView(
+              child: Column(
+                children: [
+                  if (isPosStaff) _buildPosModeBanner(context, ref),
+                  StreamBuilder<StoreHoursStatus>(
+                    stream: _storeHoursStream,
+                    builder: (context, snapshot) {
+                      final status = snapshot.data;
+                      if (status == null) {
+                        return _StoreHoursBanner(
+                          status: StoreHoursService.evaluate(
+                            const StoreHoursSettings(),
+                            DateTime.now(),
+                          ),
+                        );
+                      }
+                      return _StoreHoursBanner(status: status);
+                    },
+                  ),
+                  Expanded(
+                    child: menuAsync.when(
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
+                      error: (err, stack) => Center(child: Text('Error: $err')),
+                      data: (products) {
+                        return Column(
                           children: [
-                            _ProductList(
-                              products: products
-                                  .where(
-                                    (p) => p.category
-                                        .trim()
-                                        .toLowerCase()
-                                        .contains('comida'),
-                                  )
-                                  .toList(),
-                              canManageMenu: canManageMenu,
-                              onRefresh: () => ref.invalidate(menuListProvider),
-                              maxRewardDiscount: showPointsBanner
-                                  ? bestReward.discountAmount
-                                  : null,
-                            ),
-                            _ProductList(
-                              products: products
-                                  .where(
-                                    (p) => p.category
-                                        .trim()
-                                        .toLowerCase()
-                                        .contains('bebida'),
-                                  )
-                                  .toList(),
-                              canManageMenu: canManageMenu,
-                              onRefresh: () => ref.invalidate(menuListProvider),
-                              maxRewardDiscount: showPointsBanner
-                                  ? bestReward.discountAmount
-                                  : null,
-                            ),
-                            _ProductList(
-                              products: products
-                                  .where(
-                                    (p) => p.category
-                                        .trim()
-                                        .toLowerCase()
-                                        .contains('postre'),
-                                  )
-                                  .toList(),
-                              canManageMenu: canManageMenu,
-                              onRefresh: () => ref.invalidate(menuListProvider),
-                              maxRewardDiscount: showPointsBanner
-                                  ? bestReward.discountAmount
-                                  : null,
+                            if (showPointsBanner)
+                              _buildPointsBanner(
+                                context,
+                                userPoints,
+                                bestReward,
+                              ),
+                            Expanded(
+                              child: TabBarView(
+                                children: [
+                                  _ProductList(
+                                    products: products
+                                        .where(
+                                          (p) => p.category
+                                              .trim()
+                                              .toLowerCase()
+                                              .contains('comida'),
+                                        )
+                                        .toList(),
+                                    canManageMenu: canManageMenu,
+                                    onRefresh: () =>
+                                        ref.invalidate(menuListProvider),
+                                    maxRewardDiscount: showPointsBanner
+                                        ? bestReward.discountAmount
+                                        : null,
+                                  ),
+                                  _ProductList(
+                                    products: products
+                                        .where(
+                                          (p) => p.category
+                                              .trim()
+                                              .toLowerCase()
+                                              .contains('bebida'),
+                                        )
+                                        .toList(),
+                                    canManageMenu: canManageMenu,
+                                    onRefresh: () =>
+                                        ref.invalidate(menuListProvider),
+                                    maxRewardDiscount: showPointsBanner
+                                        ? bestReward.discountAmount
+                                        : null,
+                                  ),
+                                  _ProductList(
+                                    products: products
+                                        .where(
+                                          (p) => p.category
+                                              .trim()
+                                              .toLowerCase()
+                                              .contains('postre'),
+                                        )
+                                        .toList(),
+                                    canManageMenu: canManageMenu,
+                                    onRefresh: () =>
+                                        ref.invalidate(menuListProvider),
+                                    maxRewardDiscount: showPointsBanner
+                                        ? bestReward.discountAmount
+                                        : null,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -796,36 +815,55 @@ class _StoreHoursBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isEarly = status.isEarly;
-    final backgroundColor = isEarly ? Colors.amber.shade50 : Colors.red.shade50;
-    final foregroundColor = isEarly
-        ? Colors.amber.shade900
-        : Colors.red.shade900;
-    final borderColor = isEarly ? Colors.amber.shade300 : Colors.red.shade300;
+    final backgroundColor = switch (status.state) {
+      StoreHoursState.open => Colors.green.shade50,
+      StoreHoursState.early => Colors.amber.shade50,
+      StoreHoursState.closed => Colors.red.shade50,
+    };
+    final foregroundColor = switch (status.state) {
+      StoreHoursState.open => Colors.green.shade900,
+      StoreHoursState.early => Colors.amber.shade900,
+      StoreHoursState.closed => Colors.red.shade900,
+    };
+    final message = switch (status.state) {
+      StoreHoursState.open =>
+        'Abierto ahora · Horario: ${status.openingTimeLabel} - ${status.closingTimeLabel}',
+      StoreHoursState.early =>
+        'Abrimos a las ${status.openingTimeLabel} · Puedes programar tu pedido ahora',
+      StoreHoursState.closed =>
+        'Cerrado ahora · Abrimos a las ${status.openingTimeLabel}',
+    };
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        border: Border(bottom: BorderSide(color: borderColor)),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      color: backgroundColor,
       child: Row(
         children: [
-          Icon(
-            isEarly ? Icons.schedule : Icons.lock_clock,
-            size: 20,
-            color: foregroundColor,
-          ),
-          const SizedBox(width: 10),
+          if (status.isOpen)
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: Colors.green.shade700,
+                shape: BoxShape.circle,
+              ),
+            )
+          else
+            Icon(
+              status.isEarly ? Icons.schedule : Icons.lock_clock,
+              size: 15,
+              color: foregroundColor,
+            ),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              isEarly
-                  ? 'Abrimos a las ${status.openingTimeLabel} · Puedes armar y programar tu pedido desde ahora'
-                  : 'Cerrado por hoy · Nuestro horario es de ${status.openingTimeLabel} a ${status.closingTimeLabel}',
+              message,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: foregroundColor,
-                fontSize: 12.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
