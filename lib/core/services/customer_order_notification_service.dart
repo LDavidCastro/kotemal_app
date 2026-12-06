@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -13,9 +15,11 @@ class CustomerOrderNotificationService {
   static const String channelName = 'Actualizaciones de pedidos';
   static const String channelDescription =
       "Estado de tus pedidos de K'OTEMAL en tiempo real";
+  static const int customerNotificationId = 8888;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+  Timer? _deliveredDismissTimer;
 
   bool _initialized = false;
 
@@ -27,8 +31,9 @@ class CustomerOrderNotificationService {
     _initialized = true;
 
     try {
-      const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+      const androidSettings = AndroidInitializationSettings(
+        '@mipmap/ic_launcher',
+      );
       const darwinSettings = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
@@ -45,8 +50,10 @@ class CustomerOrderNotificationService {
         onDidReceiveNotificationResponse: _handleResponse,
       );
 
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android != null) {
         // Canal de alta importancia con sonido y vibración.
         await android.createNotificationChannel(
@@ -67,12 +74,16 @@ class CustomerOrderNotificationService {
         }
       }
 
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
       await ios?.requestPermissions(alert: true, badge: true, sound: true);
 
-      final macOS = _plugin.resolvePlatformSpecificImplementation<
-          MacOSFlutterLocalNotificationsPlugin>();
+      final macOS = _plugin
+          .resolvePlatformSpecificImplementation<
+            MacOSFlutterLocalNotificationsPlugin
+          >();
       await macOS?.requestPermissions(alert: true, badge: true, sound: true);
     } catch (e) {
       debugPrint('No se pudo inicializar las notificaciones de pedidos: $e');
@@ -95,12 +106,22 @@ class CustomerOrderNotificationService {
     final rawId = order['id'];
     if (rawId is! int) return;
 
+    // Cualquier actualización o pedido nuevo evita que una entrega anterior
+    // borre la notificación que está a punto de reemplazarla.
+    _deliveredDismissTimer?.cancel();
+    _deliveredDismissTimer = null;
+
+    if (normalized == 'cancelado' || normalized == 'cancelled') {
+      await _plugin.cancel(customerNotificationId);
+      return;
+    }
+
     final message = _messageFor(normalized, order);
     if (message == null) return;
 
     try {
       await _plugin.show(
-        rawId,
+        customerNotificationId,
         message.$1,
         message.$2,
         NotificationDetails(
@@ -123,19 +144,27 @@ class CustomerOrderNotificationService {
         ),
         payload: rawId.toString(),
       );
+
+      if (normalized == 'entregado') {
+        _deliveredDismissTimer = Timer(const Duration(seconds: 15), () {
+          _deliveredDismissTimer = null;
+          _plugin.cancel(customerNotificationId);
+        });
+      }
     } catch (e) {
       debugPrint('No se pudo mostrar la notificación del pedido $rawId: $e');
     }
   }
 
-  (String, String)? _messageFor(
-    String status,
-    Map<String, dynamic> order,
-  ) {
-    final deliveryType =
-        (order['delivery_type'] ?? 'domicilio').toString().trim().toLowerCase();
+  (String, String)? _messageFor(String status, Map<String, dynamic> order) {
+    final deliveryType = (order['delivery_type'] ?? 'domicilio')
+        .toString()
+        .trim()
+        .toLowerCase();
 
     switch (status) {
+      case 'pendiente':
+        return ('🧾 ¡Recibimos tu pedido!', "K'OTEMAL ya recibió tu pedido.");
       case 'en cocina':
         return (
           '🍳 Tu pedido está en preparación',

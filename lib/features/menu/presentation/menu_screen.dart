@@ -1192,14 +1192,10 @@ class _TodayOrdersBanner extends StatefulWidget {
 
 class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  static const _deliveredVisibilityDuration = Duration(seconds: 15);
-
   StreamSubscription<List<Map<String, dynamic>>>? _subscription;
   Timer? _guestRefreshTimer;
-  Timer? _deliveredVisibilityTimer;
   List<Map<String, dynamic>> _orders = const [];
   Set<int> _guestOrderIds = <int>{};
-  final Map<int, DateTime> _deliveredDetectedAt = <int, DateTime>{};
 
   late final AnimationController _pulseController = AnimationController(
     vsync: this,
@@ -1241,7 +1237,6 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _guestRefreshTimer?.cancel();
-    _deliveredVisibilityTimer?.cancel();
     _subscription?.cancel();
     _pulseController.dispose();
     super.dispose();
@@ -1250,9 +1245,6 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
   Future<void> _bootstrap() async {
     await _subscription?.cancel();
     _subscription = null;
-    _deliveredVisibilityTimer?.cancel();
-    _deliveredVisibilityTimer = null;
-    _deliveredDetectedAt.clear();
 
     if (_isGuest) {
       await _refreshGuestIds();
@@ -1324,59 +1316,13 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
             },
           );
     } else {
-      _deliveredVisibilityTimer?.cancel();
-      _deliveredVisibilityTimer = null;
-      _deliveredDetectedAt.clear();
       setState(() => _orders = const []);
     }
   }
 
   void _onOrders(List<Map<String, dynamic>> orders) {
     if (!mounted) return;
-
-    final now = DateTime.now();
-    for (final order in orders) {
-      final orderId = order['id'];
-      if (orderId is! int) continue;
-
-      final status = _statusOf(order);
-      if (status == 'entregado') {
-        _deliveredDetectedAt[orderId] ??= now;
-      } else {
-        _deliveredDetectedAt.remove(orderId);
-      }
-    }
-
     setState(() => _orders = orders);
-    _syncDeliveredVisibilityTimer();
-  }
-
-  bool _isVisibleDelivered(Map<String, dynamic> order) {
-    if (_statusOf(order) != 'entregado') return false;
-    final orderId = order['id'];
-    if (orderId is! int) return false;
-
-    final detectedAt = _deliveredDetectedAt[orderId];
-    return detectedAt != null &&
-        DateTime.now().difference(detectedAt).inSeconds <
-            _deliveredVisibilityDuration.inSeconds;
-  }
-
-  void _syncDeliveredVisibilityTimer() {
-    final hasVisibleDelivered = _orders.any(_isVisibleDelivered);
-    if (!hasVisibleDelivered) {
-      _deliveredVisibilityTimer?.cancel();
-      _deliveredVisibilityTimer = null;
-      return;
-    }
-
-    _deliveredVisibilityTimer ??= Timer.periodic(const Duration(seconds: 2), (
-      _,
-    ) {
-      if (!mounted) return;
-      setState(() {});
-      _syncDeliveredVisibilityTimer();
-    });
   }
 
   String _statusOf(Map<String, dynamic> order) =>
@@ -1416,13 +1362,12 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
 
   @override
   Widget build(BuildContext context) {
-    final visibleOrders = _orders.where((ord) {
+    final activeOrders = _orders.where((ord) {
       final st = _statusOf(ord);
-      if (st == 'entregado') return _isVisibleDelivered(ord);
-      return st != 'cancelado' && st != 'cancelled';
+      return st != 'entregado' && st != 'cancelado' && st != 'cancelled';
     }).toList();
 
-    if (visibleOrders.isEmpty) return const SizedBox.shrink();
+    if (activeOrders.isEmpty) return const SizedBox.shrink();
 
     return Container(
       decoration: BoxDecoration(
@@ -1442,7 +1387,7 @@ class _TodayOrdersBannerState extends State<_TodayOrdersBanner>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [_buildActiveBanner(visibleOrders)],
+            children: [_buildActiveBanner(activeOrders)],
           ),
         ),
       ),
