@@ -19,6 +19,7 @@ import '../../../core/utils/image_focus_helper.dart';
 import '../../../core/models/reward_tier.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/order_background_monitor.dart';
+import '../../../core/services/store_hours_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
 
@@ -32,6 +33,8 @@ class MenuScreen extends ConsumerStatefulWidget {
 class _MenuScreenState extends ConsumerState<MenuScreen> {
   String _userRole = 'cliente';
   List<String> _allowedModules = const [];
+  late final Stream<StoreHoursStatus> _storeHoursStream = StoreHoursService()
+      .watchStoreStatus();
 
   @override
   void initState() {
@@ -643,6 +646,16 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         body: Column(
           children: [
             if (isPosStaff) _buildPosModeBanner(context, ref),
+            StreamBuilder<StoreHoursStatus>(
+              stream: _storeHoursStream,
+              builder: (context, snapshot) {
+                final status = snapshot.data;
+                if (status == null || status.isOpen) {
+                  return const SizedBox.shrink();
+                }
+                return _StoreHoursBanner(status: status);
+              },
+            ),
             Expanded(
               child: menuAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
@@ -771,6 +784,53 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       label: Text('Ver Carrito ($cartCount)'),
                     )
                   : null),
+      ),
+    );
+  }
+}
+
+class _StoreHoursBanner extends StatelessWidget {
+  final StoreHoursStatus status;
+
+  const _StoreHoursBanner({required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final isEarly = status.isEarly;
+    final backgroundColor = isEarly ? Colors.amber.shade50 : Colors.red.shade50;
+    final foregroundColor = isEarly
+        ? Colors.amber.shade900
+        : Colors.red.shade900;
+    final borderColor = isEarly ? Colors.amber.shade300 : Colors.red.shade300;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        border: Border(bottom: BorderSide(color: borderColor)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isEarly ? Icons.schedule : Icons.lock_clock,
+            size: 20,
+            color: foregroundColor,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              isEarly
+                  ? 'Abrimos a las ${status.openingTimeLabel} · Puedes armar y programar tu pedido desde ahora'
+                  : 'Cerrado por hoy · Nuestro horario es de ${status.openingTimeLabel} a ${status.closingTimeLabel}',
+              style: TextStyle(
+                color: foregroundColor,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

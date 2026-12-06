@@ -36,12 +36,13 @@ abstract final class Formatters {
   static DateTime calculateEstimatedReadyAt({
     required int totalItems,
     required String deliveryType,
+    DateTime? startAt,
   }) {
     final extraItems = (totalItems - 2).clamp(0, 100);
     final prepMinutes = (15 + extraItems * 3).clamp(15, 45);
     final deliveryMinutes = deliveryType == 'domicilio' ? 10 : 0;
 
-    return DateTime.now().toUtc().add(
+    return (startAt ?? DateTime.now()).toUtc().add(
       Duration(minutes: prepMinutes + deliveryMinutes),
     );
   }

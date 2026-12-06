@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/store_hours_service.dart';
 import 'analytics_screen.dart';
 import 'cash_closing_screen.dart';
 import 'expenses_screen.dart';
@@ -253,8 +256,9 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
                         color: const Color(0xFFC25229).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color:
-                              const Color(0xFFC25229).withValues(alpha: 0.35),
+                          color: const Color(
+                            0xFFC25229,
+                          ).withValues(alpha: 0.35),
                         ),
                       ),
                       child: Text(
@@ -269,6 +273,10 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
                   ],
                 ),
               const SizedBox(height: 28),
+              if (widget.isAdmin) ...[
+                const _StoreHoursAdminCard(),
+                const SizedBox(height: 20),
+              ],
               if (options.isEmpty)
                 const Center(
                   child: Padding(
@@ -291,13 +299,253 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
                       physics: const NeverScrollableScrollPhysics(),
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
-                      children:
-                          options.map((o) => _HubCard(option: o)).toList(),
+                      children: options
+                          .map((o) => _HubCard(option: o))
+                          .toList(),
                     );
                   },
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StoreHoursAdminCard extends StatefulWidget {
+  const _StoreHoursAdminCard();
+
+  @override
+  State<_StoreHoursAdminCard> createState() => _StoreHoursAdminCardState();
+}
+
+class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
+  final _storeHoursService = StoreHoursService();
+  Timer? _refreshTimer;
+  StoreHoursStatus? _status;
+  bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+    _refreshTimer = Timer.periodic(
+      StoreHoursService.cacheDuration,
+      (_) => _loadStatus(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadStatus({bool forceRefresh = false}) async {
+    if (_isSaving && !forceRefresh) return;
+    final status = await _storeHoursService.getCurrentStatus(
+      forceRefresh: forceRefresh,
+    );
+    if (mounted) setState(() => _status = status);
+  }
+
+  Future<void> _runUpdate({
+    required StoreHoursSettings optimisticSettings,
+    required Future<void> Function() update,
+  }) async {
+    if (_isSaving) return;
+    final previousStatus = _status;
+    setState(() {
+      _isSaving = true;
+      _status = StoreHoursService.evaluate(optimisticSettings, DateTime.now());
+    });
+    try {
+      await update();
+      await _loadStatus(forceRefresh: true);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _status = previousStatus);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo guardar el horario: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _editHours({required bool isOpening}) async {
+    final status = _status;
+    if (status == null || _isSaving) return;
+    final settings = status.settings;
+    final selected = await showTimePicker(
+      context: context,
+      initialEntryMode: TimePickerEntryMode.input,
+      initialTime: isOpening
+          ? TimeOfDay(hour: settings.openHour, minute: settings.openMinute)
+          : TimeOfDay(hour: settings.closeHour, minute: settings.closeMinute),
+      helpText: isOpening ? 'HORA DE APERTURA' : 'HORA DE CIERRE',
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: const TextScaler.linear(1.0)),
+        child: child!,
+      ),
+    );
+    if (selected == null || !mounted) return;
+
+    final optimisticSettings = settings.copyWith(
+      openHour: isOpening ? selected.hour : null,
+      openMinute: isOpening ? selected.minute : null,
+      closeHour: isOpening ? null : selected.hour,
+      closeMinute: isOpening ? null : selected.minute,
+    );
+    await _runUpdate(
+      optimisticSettings: optimisticSettings,
+      update: () => _storeHoursService.updateHours(
+        openHour: optimisticSettings.openHour,
+        openMinute: optimisticSettings.openMinute,
+        closeHour: optimisticSettings.closeHour,
+        closeMinute: optimisticSettings.closeMinute,
+      ),
+    );
+  }
+
+  Color _badgeColor(StoreHoursState state) => switch (state) {
+    StoreHoursState.open => Colors.green.shade700,
+    StoreHoursState.early => Colors.amber.shade800,
+    StoreHoursState.closed => Colors.red.shade700,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+
+    return Card(
+      color: const Color(0xFFFAF6F1),
+      elevation: 1,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFE2D8CE)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.schedule, color: Color(0xFFC25229)),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Horario y Estado del Local',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4B2618),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (status == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: _badgeColor(status.state).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: _badgeColor(status.state).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  status.badgeLabel,
+                  style: TextStyle(
+                    color: _badgeColor(status.state),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: 'auto',
+                      icon: Icon(Icons.autorenew),
+                      label: Text('Auto'),
+                    ),
+                    ButtonSegment(
+                      value: 'open',
+                      icon: Icon(Icons.storefront),
+                      label: Text('Abierto'),
+                    ),
+                    ButtonSegment(
+                      value: 'closed',
+                      icon: Icon(Icons.store_mall_directory_outlined),
+                      label: Text('Cerrado'),
+                    ),
+                  ],
+                  selected: {status.settings.manualOverride},
+                  onSelectionChanged: _isSaving
+                      ? null
+                      : (selection) {
+                          final override = selection.first;
+                          _runUpdate(
+                            optimisticSettings: status.settings.copyWith(
+                              manualOverride: override,
+                            ),
+                            update: () => _storeHoursService
+                                .updateManualOverride(override),
+                          );
+                        },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isSaving
+                          ? null
+                          : () => _editHours(isOpening: true),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: Text('Apertura: ${status.openingTimeLabel}'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isSaving
+                          ? null
+                          : () => _editHours(isOpening: false),
+                      icon: const Icon(Icons.logout, size: 18),
+                      label: Text('Cierre: ${status.closingTimeLabel}'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_isSaving) ...[
+                const SizedBox(height: 12),
+                const LinearProgressIndicator(minHeight: 3),
+              ],
+            ],
+          ],
         ),
       ),
     );

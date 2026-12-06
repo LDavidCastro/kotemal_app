@@ -7,6 +7,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/store_hours_order_guard.dart';
 import '../presentation/cart_controller.dart';
 import '../../delivery/presentation/delivery_screen.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
@@ -134,10 +135,6 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
       0,
       (sum, item) => sum + item.quantity,
     );
-    final estimatedReadyAt = Formatters.calculateEstimatedReadyAt(
-      totalItems: totalItems,
-      deliveryType: deliveryType,
-    );
 
     if (deliveryType == 'local' && _tableController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -171,6 +168,18 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     setState(() => _isSending = true);
 
     try {
+      final storeStatus = await StoreHoursOrderGuard.validate(context);
+      if (!mounted || storeStatus == null) return;
+
+      final estimatedReadyAt = Formatters.calculateEstimatedReadyAt(
+        totalItems: totalItems,
+        deliveryType: deliveryType,
+        startAt: storeStatus.isEarly ? storeStatus.openingAt : null,
+      );
+      final notes = _notesController.text.trim();
+      final deliveryNotes = storeStatus.isEarly
+          ? '${storeStatus.preOrderNotePrefix}${notes.isEmpty ? '' : '\n$notes'}'
+          : notes;
       final supabase = Supabase.instance.client;
       final currentUser = supabase.auth.currentUser;
       final deviceId = !isPosMode && currentUser == null
@@ -191,7 +200,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
             'table_number': deliveryType == 'local'
                 ? _tableController.text.trim()
                 : null,
-            'delivery_notes': _notesController.text.trim(),
+            'delivery_notes': deliveryNotes,
             'customer_phone': (isPosMode && phone.isEmpty)
                 ? 'Mostrador'
                 : phone,

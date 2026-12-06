@@ -25,6 +25,7 @@
   - `profiles(id, full_name, phone, role, points)`
   - `orders(id, customer_id, total, status, estimated_ready_at, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
   - `order_items(order_id, product_id, quantity, unit_price, notes)`
+  - `store_settings(id, open_hour, open_minute, close_hour, close_minute, manual_override)`; operational row `id = 1`, defaults to 17:00–22:00 and `manual_override` = `auto|open|closed`.
   - Storage bucket `menu-images`, read via public URLs.
 - Conventional values: `profiles.role` = `cliente|cocinero|repartidor|admin`; order `status` = `pendiente|en cocina|listo|en camino|entregado|cancelado`; `delivery_type` = `local|para_llevar|domicilio` (Guatemala/Sololá context).
 - Guest checkout inserts `customer_id: null`; RLS must allow anonymous order inserts and public menu/customization reads. Realtime uses `.stream(primaryKey: ['id'])` on `orders`/`profiles`.

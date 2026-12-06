@@ -11,6 +11,7 @@ import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/map_style_selector.dart';
+import '../../../core/widgets/store_hours_order_guard.dart';
 import '../../auth/presentation/auth_screen.dart';
 import '../../cart/presentation/cart_controller.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
@@ -163,6 +164,9 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
     setState(() => _isSendingOrder = true);
 
     try {
+      final storeStatus = await StoreHoursOrderGuard.validate(context);
+      if (!mounted || storeStatus == null) return;
+
       final supabase = Supabase.instance.client;
       final currentUser = supabase.auth.currentUser;
       final deviceId = await DeviceIdService.getDeviceId();
@@ -173,7 +177,12 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       final estimatedReadyAt = Formatters.calculateEstimatedReadyAt(
         totalItems: totalItems,
         deliveryType: 'domicilio',
+        startAt: storeStatus.isEarly ? storeStatus.openingAt : null,
       );
+      final notes = _notesController.text.trim();
+      final deliveryNotes = storeStatus.isEarly
+          ? '${storeStatus.preOrderNotePrefix}${notes.isEmpty ? '' : '\n$notes'}'
+          : notes;
 
       final orderResponse = await supabase
           .from('orders')
@@ -186,7 +195,7 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
             'estimated_ready_at': estimatedReadyAt.toIso8601String(),
             'delivery_latitude': _selectedLocation.latitude,
             'delivery_longitude': _selectedLocation.longitude,
-            'delivery_notes': _notesController.text.trim(),
+            'delivery_notes': deliveryNotes,
             'customer_phone': _phoneController.text.trim(),
             'guest_device_id': currentUser == null ? deviceId : null,
             'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
