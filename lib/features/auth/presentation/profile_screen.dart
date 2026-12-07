@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/models/reward_tier.dart';
 import '../../../core/services/order_alert_service.dart';
@@ -19,13 +20,18 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final _supabase = Supabase.instance.client;
   bool _isLoading = true;
+  bool _isSocialLoading = true;
   Map<String, dynamic>? _profileData;
   String? _userEmail;
+  List<Map<String, dynamic>> _socialLinks = const [];
+  Set<int> _claimedSocialLinkIds = <int>{};
+  final Set<int> _claimingSocialLinkIds = <int>{};
 
   @override
   void initState() {
     super.initState();
     _fetchProfile();
+    _fetchSocialLinks();
   }
 
   Future<void> _fetchProfile() async {
@@ -53,11 +59,289 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al cargar perfil: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error al cargar perfil: $e')));
       }
     }
+  }
+
+  Future<void> _fetchSocialLinks() async {
+    try {
+      final response = await _supabase
+          .from('social_links')
+          .select('id, platform, label, url, reward_points')
+          .eq('is_active', true)
+          .order('id');
+
+      final user = _supabase.auth.currentUser;
+      final claimedIds = <int>{};
+      if (user != null) {
+        final claims = await _supabase
+            .from('user_social_claims')
+            .select('social_link_id')
+            .eq('user_id', user.id);
+        for (final claim in claims) {
+          final id = (claim['social_link_id'] as num?)?.toInt();
+          if (id != null) claimedIds.add(id);
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _socialLinks = List<Map<String, dynamic>>.from(response);
+          _claimedSocialLinkIds = claimedIds;
+          _isSocialLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _socialLinks = const [];
+          _isSocialLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _openSocialLink(Map<String, dynamic> link) async {
+    final rawUrl = link['url']?.toString().trim() ?? '';
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || !uri.hasScheme) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('El enlace de esta red no es válido.')),
+      );
+      return;
+    }
+
+    bool launched;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!mounted) return;
+    if (!launched) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo abrir el enlace.')),
+      );
+      return;
+    }
+
+    final user = _supabase.auth.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Inicia sesión para ganar puntos por seguirnos.'),
+        ),
+      );
+      return;
+    }
+
+    final socialLinkId = (link['id'] as num?)?.toInt();
+    if (socialLinkId == null || _claimingSocialLinkIds.contains(socialLinkId)) {
+      return;
+    }
+
+    setState(() => _claimingSocialLinkIds.add(socialLinkId));
+    try {
+      final existingClaim = await _supabase
+          .from('user_social_claims')
+          .select('social_link_id')
+          .eq('user_id', user.id)
+          .eq('social_link_id', socialLinkId)
+          .maybeSingle();
+
+      if (existingClaim != null) {
+        if (mounted) {
+          setState(() => _claimedSocialLinkIds.add(socialLinkId));
+        }
+        return;
+      }
+
+      await _supabase.from('user_social_claims').insert({
+        'user_id': user.id,
+        'social_link_id': socialLinkId,
+      });
+
+      final rewardPoints = (link['reward_points'] as num?)?.toInt() ?? 15;
+      try {
+        final profile = await _supabase
+            .from('profiles')
+            .select('points')
+            .eq('id', user.id)
+            .maybeSingle();
+        final currentPoints = (profile?['points'] as num?)?.toInt() ?? 0;
+        final updatedPoints = currentPoints + rewardPoints;
+
+        await _supabase
+            .from('profiles')
+            .update({'points': updatedPoints})
+            .eq('id', user.id);
+
+        if (mounted) {
+          setState(() {
+            _claimedSocialLinkIds.add(socialLinkId);
+            _profileData = {...?_profileData, 'points': updatedPoints};
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '¡Gracias por seguirnos! Ganaste +$rewardPoints puntos',
+              ),
+              backgroundColor: Colors.green.shade700,
+            ),
+          );
+        }
+      } catch (_) {
+        // Permite reintentar la recompensa si falló la actualización de puntos.
+        try {
+          await _supabase
+              .from('user_social_claims')
+              .delete()
+              .eq('user_id', user.id)
+              .eq('social_link_id', socialLinkId);
+        } catch (_) {}
+        rethrow;
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudieron reclamar los puntos: $error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _claimingSocialLinkIds.remove(socialLinkId));
+      }
+    }
+  }
+
+  (IconData, Color) _platformAppearance(String platform) {
+    return switch (platform.toLowerCase()) {
+      'instagram' => (Icons.camera_alt, const Color(0xFFC13584)),
+      'facebook' => (Icons.facebook, const Color(0xFF1877F2)),
+      'tiktok' => (Icons.music_note, const Color(0xFF111111)),
+      'whatsapp' => (Icons.chat, const Color(0xFF25D366)),
+      _ => (Icons.public, AppColors.secondary),
+    };
+  }
+
+  Widget _buildSocialSection() {
+    final isGuest = _supabase.auth.currentUser == null;
+
+    return Card(
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(15),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, 2),
+              child: Row(
+                children: [
+                  Icon(Icons.stars, color: AppColors.secondary),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Síguenos y Gana Puntos',
+                      style: TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                isGuest
+                    ? 'Inicia sesión para reclamar la recompensa de cada red.'
+                    : 'Abre cada red y recibe sus puntos una sola vez.',
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            if (_isSocialLoading)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_socialLinks.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Text(
+                  'No hay redes sociales disponibles por el momento.',
+                  style: TextStyle(color: AppColors.textSecondary),
+                ),
+              )
+            else
+              for (final link in _socialLinks)
+                Builder(
+                  builder: (context) {
+                    final id = (link['id'] as num?)?.toInt();
+                    final platform = link['platform']?.toString() ?? '';
+                    final label = link['label']?.toString() ?? platform;
+                    final rewardPoints =
+                        (link['reward_points'] as num?)?.toInt() ?? 15;
+                    final isClaimed =
+                        id != null && _claimedSocialLinkIds.contains(id);
+                    final isClaiming =
+                        id != null && _claimingSocialLinkIds.contains(id);
+                    final (icon, color) = _platformAppearance(platform);
+
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: color.withValues(alpha: 0.12),
+                        child: Icon(icon, color: color),
+                      ),
+                      title: Text(
+                        label,
+                        style: const TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '+$rewardPoints puntos${isClaimed ? ' · Reclamado ✓' : ''}',
+                        style: TextStyle(
+                          color: isClaimed
+                              ? Colors.green.shade700
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                      trailing: isClaiming
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              isClaimed
+                                  ? Icons.check_circle_outline
+                                  : Icons.open_in_new,
+                              color: isClaimed
+                                  ? Colors.green.shade700
+                                  : AppColors.textSecondary,
+                            ),
+                      onTap: isClaiming ? null : () => _openSocialLink(link),
+                    );
+                  },
+                ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _showEditProfileDialog() async {
@@ -169,7 +453,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     }
                     final orders = snapshot.data ?? [];
                     if (orders.isEmpty) {
-                      return const Center(child: Text('No tienes pedidos aún.'));
+                      return const Center(
+                        child: Text('No tienes pedidos aún.'),
+                      );
                     }
                     return ListView.separated(
                       itemCount: orders.length,
@@ -184,7 +470,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                         return ListTile(
                           isThreeLine: true,
-                          leading: const Icon(Icons.delivery_dining, color: AppColors.secondary),
+                          leading: const Icon(
+                            Icons.delivery_dining,
+                            color: AppColors.secondary,
+                          ),
                           title: Text(
                             '$date · $type · ${Formatters.currency(total)}',
                             style: const TextStyle(fontWeight: FontWeight.bold),
@@ -192,13 +481,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           subtitle: Text(
                             'Estado: ${st.toString().toUpperCase()}',
                           ),
-                          trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                          trailing: const Icon(
+                            Icons.arrow_forward_ios,
+                            size: 16,
+                          ),
                           onTap: () {
                             Navigator.pop(ctx);
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (_) => OrderTrackingScreen(orderId: id),
+                                builder: (_) =>
+                                    OrderTrackingScreen(orderId: id),
                               ),
                             );
                           },
@@ -216,7 +509,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   int _historyDelta(Map<String, dynamic> entry) {
-    final raw = entry['points'] ??
+    final raw =
+        entry['points'] ??
         entry['points_change'] ??
         entry['points_delta'] ??
         entry['amount'];
@@ -225,7 +519,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String _historyDescription(Map<String, dynamic> entry) {
-    final raw = entry['description'] ??
+    final raw =
+        entry['description'] ??
         entry['reason'] ??
         entry['concept'] ??
         entry['type'];
@@ -313,11 +608,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       .order('created_at', ascending: false)
                       .limit(20),
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState ==
-                        ConnectionState.waiting) {
-                      return const Center(
-                        child: CircularProgressIndicator(),
-                      );
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Center(child: CircularProgressIndicator());
                     }
                     if (snapshot.hasError) {
                       return const Center(
@@ -350,15 +642,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             color: isPositive ? Colors.green : Colors.red,
                           ),
                           title: Text(_historyDescription(entry)),
-                          subtitle: Text(
-                            _formatOrderDate(entry['created_at']),
-                          ),
+                          subtitle: Text(_formatOrderDate(entry['created_at'])),
                           trailing: Text(
                             isPositive ? '+$delta pts' : '$delta pts',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              color:
-                                  isPositive ? Colors.green : Colors.red,
+                              color: isPositive ? Colors.green : Colors.red,
                             ),
                           ),
                         );
@@ -438,7 +727,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             Text(
               _userEmail ?? '',
-              style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+              style: const TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+              ),
             ),
             if (role != 'cliente') ...[
               const SizedBox(height: 10),
@@ -475,10 +767,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       : '$points puntos acumulados · ${Formatters.currency(unlockedReward.discountAmount)} de descuento desbloqueado',
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: AppColors.primary),
+                trailing: const Icon(
+                  Icons.arrow_forward_ios,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
                 onTap: _showRewardsModal,
               ),
             ),
+            const SizedBox(height: 10),
+
+            _buildSocialSection(),
             const SizedBox(height: 10),
 
             Card(
@@ -514,7 +813,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 side: const BorderSide(color: AppColors.border),
               ),
               child: ListTile(
-                leading: const Icon(Icons.receipt_long, color: AppColors.secondary),
+                leading: const Icon(
+                  Icons.receipt_long,
+                  color: AppColors.secondary,
+                ),
                 title: const Text(
                   'Mis Pedidos',
                   style: TextStyle(color: AppColors.primary),
@@ -523,7 +825,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   'Consultar estado y ver ruta en el mapa',
                   style: TextStyle(color: AppColors.textSecondary),
                 ),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: AppColors.primary),
+                trailing: const Icon(
+                  Icons.arrow_forward_ios,
+                  size: 16,
+                  color: AppColors.primary,
+                ),
                 onTap: _showMyOrdersModal,
               ),
             ),
@@ -554,7 +860,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: AppColors.primary),
+                    trailing: const Icon(
+                      Icons.arrow_forward_ios,
+                      size: 16,
+                      color: AppColors.primary,
+                    ),
                     onTap: () => showAlertSettingsSheet(context),
                   );
                 },
@@ -638,10 +948,10 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
 
     setState(() => _saving = true);
     try {
-      await _supabase.from('profiles').update({
-        'full_name': newName,
-        'phone': newPhone,
-      }).eq('id', user.id);
+      await _supabase
+          .from('profiles')
+          .update({'full_name': newName, 'phone': newPhone})
+          .eq('id', user.id);
 
       await _supabase.auth.updateUser(
         UserAttributes(data: {'full_name': newName, 'phone': newPhone}),
@@ -690,8 +1000,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                   border: OutlineInputBorder(),
                 ),
                 validator: (value) {
-                  final digits =
-                      (value ?? '').replaceAll(RegExp(r'\D'), '');
+                  final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
                   if (digits.isEmpty) return null;
                   return digits.length < 8
                       ? 'Ingresa al menos 8 dígitos'

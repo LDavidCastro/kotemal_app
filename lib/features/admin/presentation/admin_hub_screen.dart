@@ -9,6 +9,7 @@ import 'cash_closing_screen.dart';
 import 'expenses_screen.dart';
 import 'orders_dashboard_screen.dart';
 import 'product_edit_screen.dart';
+import 'promotions_social_screen.dart';
 import 'recipe_costing_screen.dart';
 import 'users_roles_screen.dart';
 import '../../delivery/presentation/driver_orders_screen.dart';
@@ -201,6 +202,18 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const ProductEditScreen()),
+          ),
+        ),
+      if (widget.canManageMenu)
+        _HubOption(
+          title: 'Promociones y Redes Sociales',
+          description:
+              'Gestiona banners, GIFs, enlaces sociales y puntos de recompensa.',
+          icon: Icons.campaign_outlined,
+          color: const Color(0xFFC25229),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PromotionsSocialScreen()),
           ),
         ),
     ];

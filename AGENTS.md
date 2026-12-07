@@ -22,6 +22,9 @@
   - `product_customizations(id, product_id, name, type, price, is_available)` where `type` is `removable|extra|variant`
   - `ingredients(id, name, unit, purchase_price, purchase_quantity, unit_cost)`
   - `product_recipes(id, product_id, customization_id, ingredient_id, quantity)`; `customization_id` is null for the base recipe
+  - `promo_banners(id, title, subtitle, image_url, product_id, is_active, sort_order)`; GIFs are uploaded unchanged to `menu-images`
+  - `social_links(id, platform, label, url, reward_points, is_active)`; platforms are `instagram|facebook|tiktok|whatsapp`
+  - `user_social_claims(user_id, social_link_id, created_at)`; enforce uniqueness on `(user_id, social_link_id)` so each reward is claimed once
   - `profiles(id, full_name, phone, role, points)`
   - `orders(id, customer_id, total, status, estimated_ready_at, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
   - `order_items(order_id, product_id, quantity, unit_price, notes)`

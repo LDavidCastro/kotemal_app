@@ -33,6 +33,7 @@ class MenuScreen extends ConsumerStatefulWidget {
 class _MenuScreenState extends ConsumerState<MenuScreen> {
   String _userRole = 'cliente';
   List<String> _allowedModules = const [];
+  List<Map<String, dynamic>> _promoBanners = const [];
   late final Stream<StoreHoursStatus> _storeHoursStream = StoreHoursService()
       .watchStoreStatus();
 
@@ -40,6 +41,25 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   void initState() {
     super.initState();
     _checkRole();
+    _loadPromoBanners();
+  }
+
+  Future<void> _loadPromoBanners() async {
+    try {
+      final response = await Supabase.instance.client
+          .from('promo_banners')
+          .select('id, title, subtitle, image_url, product_id, sort_order')
+          .eq('is_active', true)
+          .order('sort_order', ascending: false)
+          .order('id', ascending: false);
+      if (mounted) {
+        setState(() {
+          _promoBanners = List<Map<String, dynamic>>.from(response);
+        });
+      }
+    } catch (_) {
+      // Las promociones son complementarias: un error no debe bloquear el menú.
+    }
   }
 
   Future<void> _checkRole() async {
@@ -580,8 +600,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                         ? MaterialTapTargetSize.shrinkWrap
                         : MaterialTapTargetSize.padded,
                   ),
-                  onPressed: () {
-                    Navigator.push(
+                  onPressed: () async {
+                    await Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => AdminHubScreen(
@@ -596,6 +616,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                         ),
                       ),
                     );
+                    _loadPromoBanners();
                   },
                   icon: Icon(
                     Icons.dashboard_customize,
@@ -691,6 +712,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                                         )
                                         .toList(),
                                     canManageMenu: canManageMenu,
+                                    catalogProducts: products,
+                                    promoBanners: _promoBanners,
                                     onRefresh: () =>
                                         ref.invalidate(menuListProvider),
                                     maxRewardDiscount: showPointsBanner
@@ -707,6 +730,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                                         )
                                         .toList(),
                                     canManageMenu: canManageMenu,
+                                    catalogProducts: products,
+                                    promoBanners: _promoBanners,
                                     onRefresh: () =>
                                         ref.invalidate(menuListProvider),
                                     maxRewardDiscount: showPointsBanner
@@ -723,6 +748,8 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                                         )
                                         .toList(),
                                     canManageMenu: canManageMenu,
+                                    catalogProducts: products,
+                                    promoBanners: _promoBanners,
                                     onRefresh: () =>
                                         ref.invalidate(menuListProvider),
                                     maxRewardDiscount: showPointsBanner
@@ -874,14 +901,190 @@ class _StoreHoursBanner extends StatelessWidget {
   }
 }
 
+class _PromoBannerCarousel extends StatefulWidget {
+  final List<Map<String, dynamic>> banners;
+  final ValueChanged<Map<String, dynamic>> onBannerTap;
+
+  const _PromoBannerCarousel({
+    required this.banners,
+    required this.onBannerTap,
+  });
+
+  @override
+  State<_PromoBannerCarousel> createState() => _PromoBannerCarouselState();
+}
+
+class _PromoBannerCarouselState extends State<_PromoBannerCarousel> {
+  late final PageController _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(viewportFraction: 0.92);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 135,
+      child: PageView.builder(
+        controller: _pageController,
+        itemCount: widget.banners.length,
+        itemBuilder: (context, index) {
+          final banner = widget.banners[index];
+          final imageUrl = banner['image_url']?.toString() ?? '';
+          final title = banner['title']?.toString() ?? '';
+          final subtitle = banner['subtitle']?.toString() ?? '';
+          final hasLinkedProduct = banner['product_id'] != null;
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Material(
+                color: AppColors.surface,
+                child: InkWell(
+                  onTap: hasLinkedProduct
+                      ? () => widget.onBannerTap(banner)
+                      : null,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (imageUrl.isNotEmpty)
+                        Image.network(
+                          imageUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            color: AppColors.surface,
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.image_not_supported_outlined,
+                              color: AppColors.textSecondary,
+                              size: 36,
+                            ),
+                          ),
+                        )
+                      else
+                        const Center(
+                          child: Icon(
+                            Icons.image_outlined,
+                            color: AppColors.textSecondary,
+                            size: 36,
+                          ),
+                        ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Colors.black87],
+                            stops: [0.25, 1],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 10,
+                        left: 10,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.secondary,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            hasLinkedProduct ? 'NUEVO' : 'PROMO',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 14,
+                        right: 14,
+                        bottom: 12,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 4),
+                                ],
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (hasLinkedProduct)
+                        const Positioned(
+                          right: 12,
+                          top: 10,
+                          child: CircleAvatar(
+                            radius: 15,
+                            backgroundColor: Colors.white,
+                            child: Icon(
+                              Icons.arrow_forward,
+                              size: 18,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _ProductList extends ConsumerWidget {
   final List<Product> products;
+  final List<Product> catalogProducts;
+  final List<Map<String, dynamic>> promoBanners;
   final bool canManageMenu;
   final VoidCallback onRefresh;
   final double? maxRewardDiscount;
 
   const _ProductList({
     required this.products,
+    required this.catalogProducts,
+    required this.promoBanners,
     required this.canManageMenu,
     required this.onRefresh,
     this.maxRewardDiscount,
@@ -946,18 +1149,47 @@ class _ProductList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (products.isEmpty) {
+    if (products.isEmpty && promoBanners.isEmpty) {
       return const Center(child: Text('No hay productos disponibles.'));
     }
 
     final cartItems = ref.watch(cartProvider);
+    final promoOffset = promoBanners.isEmpty ? 0 : 1;
 
     return ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      itemCount: products.length,
+      itemCount: products.length + promoOffset,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
-        final item = products[index];
+        if (promoOffset == 1 && index == 0) {
+          return _PromoBannerCarousel(
+            banners: promoBanners,
+            onBannerTap: (banner) {
+              final productId = (banner['product_id'] as num?)?.toInt();
+              if (productId == null) return;
+
+              Product? linkedProduct;
+              for (final product in catalogProducts) {
+                if (product.id == productId) {
+                  linkedProduct = product;
+                  break;
+                }
+              }
+
+              if (linkedProduct == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Este producto no está disponible.'),
+                  ),
+                );
+                return;
+              }
+              _handleProductTap(context, ref, linkedProduct);
+            },
+          );
+        }
+
+        final item = products[index - promoOffset];
         final isAvailable = item.isAvailable;
         final isRewardEligible =
             maxRewardDiscount != null && item.price <= maxRewardDiscount!;
