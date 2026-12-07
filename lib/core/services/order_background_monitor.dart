@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'guest_orders_service.dart';
@@ -13,6 +14,8 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   OrderBackgroundMonitor._();
 
   static final OrderBackgroundMonitor instance = OrderBackgroundMonitor._();
+
+  final _supabase = Supabase.instance.client;
 
   static const MethodChannel _channel = MethodChannel(
     'kotemal/background_alerts',
@@ -29,6 +32,9 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   bool _hasActiveCustomerOrders = false;
   bool _isAppInBackground = false;
   StreamSubscription<List<Map<String, dynamic>>>? _subscription;
+  StreamSubscription<List<Map<String, dynamic>>>? _announcementSubscription;
+  Map<String, dynamic>? _queuedAnnouncement;
+  bool _announcementNotificationInProgress = false;
   Timer? _backgroundPollTimer;
   bool _observerRegistered = false;
   int _alertCounter = 0;
@@ -60,10 +66,17 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
     await CustomerOrderNotificationService.instance.init();
     await _configureSession();
     _subscribe();
+    _subscribeToAnnouncements();
+    unawaited(_checkLatestAnnouncement());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      unawaited(_checkLatestAnnouncement());
+    }
+
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
       _isAppInBackground = true;
@@ -229,6 +242,85 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
     try {
       await _channel.invokeMethod('stopBackgroundService');
     } catch (_) {}
+  }
+
+  void _subscribeToAnnouncements() {
+    if (_announcementSubscription != null) return;
+    _announcementSubscription = _supabase
+        .from('announcements')
+        .stream(primaryKey: ['id'])
+        .order('id', ascending: false)
+        .listen(
+          (announcements) {
+            for (final announcement in announcements) {
+              if (announcement['is_active'] == true) {
+                unawaited(_queueAnnouncementNotification(announcement));
+                break;
+              }
+            }
+          },
+          onError: (Object error) =>
+              debugPrint('Error en monitor global de comunicados: $error'),
+        );
+  }
+
+  Future<void> _checkLatestAnnouncement() async {
+    try {
+      final response = await _supabase
+          .from('announcements')
+          .select('id, title, message, send_push_on_open')
+          .eq('is_active', true)
+          .eq('send_push_on_open', true)
+          .order('id', ascending: false)
+          .limit(1);
+      if (response.isNotEmpty) {
+        await _queueAnnouncementNotification(response.first);
+      }
+    } catch (error) {
+      debugPrint('Error al consultar el comunicado más reciente: $error');
+    }
+  }
+
+  Future<void> _queueAnnouncementNotification(
+    Map<String, dynamic> announcement,
+  ) async {
+    _queuedAnnouncement = announcement;
+    if (_announcementNotificationInProgress) return;
+    _announcementNotificationInProgress = true;
+
+    try {
+      while (_queuedAnnouncement != null) {
+        final nextAnnouncement = _queuedAnnouncement!;
+        _queuedAnnouncement = null;
+        await _notifyAnnouncementIfNeeded(nextAnnouncement);
+      }
+    } finally {
+      _announcementNotificationInProgress = false;
+    }
+  }
+
+  Future<void> _notifyAnnouncementIfNeeded(
+    Map<String, dynamic> announcement,
+  ) async {
+    if (announcement['send_push_on_open'] != true) return;
+    final announcementId = (announcement['id'] as num?)?.toInt();
+    if (announcementId == null) return;
+
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.reload();
+      if (preferences.getInt('notified_announcement_id') == announcementId) {
+        return;
+      }
+
+      await preferences.setInt('notified_announcement_id', announcementId);
+      await CustomerOrderNotificationService.instance.showAnnouncement(
+        title: announcement['title']?.toString() ?? "K'OTEMAL",
+        message: announcement['message']?.toString() ?? '',
+      );
+    } catch (error) {
+      debugPrint('No se pudo notificar el comunicado $announcementId: $error');
+    }
   }
 
   void _subscribe() {

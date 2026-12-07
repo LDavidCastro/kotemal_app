@@ -1,7 +1,7 @@
 name: kotemal_app
 description: "K'OTEMAL: aplicación de entrega de comida."
 publish_to: 'none'
-version: 1.0.0+5
+version: 1.0.0+6
 
 environment:
   sdk: ^3.12.2
@@ -29,17 +29,20 @@ dependencies:
   flutter_local_notifications: ^17.2.4
   pdf: ^3.11.1
   excel: ^4.0.6
+  workmanager: ^0.10.10
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   flutter_launcher_icons: ^0.14.4
+  flutter_native_splash: ^2.4.4
 
 flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
+    - assets/images/logo_splash.png
 
 flutter_launcher_icons:
   android: true
@@ -53,3 +56,11 @@ flutter_launcher_icons:
   min_sdk_android: 21
   adaptive_icon_background: "#F3ECE4"
   adaptive_icon_foreground: "assets/images/logo.png"
+
+flutter_native_splash:
+  color: "#F3ECE4"
+  image: "assets/images/logo_splash.png"
+  android_12:
+    image: "assets/images/logo_splash.png"
+    icon_background_color: "#F3ECE4"
+  web: false

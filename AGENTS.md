@@ -2,8 +2,8 @@
 
 ## Repo state
 - Single-package Flutter app (`kotemal_app`), Dart `^3.12.2`, Flutter 3.44.9 stable. Git repo on `feature/nuevas-mejoras`, origin `github.com/LDavidCastro/kotemal_app`.
-- No CI, pre-commit hooks, or codegen (`build_runner`/`freezed`/`json_serializable`). Only `flutter_lints` v6 with stock rules.
-- `lib/main.dart` initializes Supabase, wraps the app in `ProviderScope`, and sets `MenuScreen` as home. Riverpod is used for the menu query and cart only; most screens are `StatefulWidget` + direct `Supabase.instance.client` calls. Navigation is imperative `MaterialPageRoute` (no router package).
+- No CI, pre-commit hooks, or model codegen (`build_runner`/`freezed`/`json_serializable`). `flutter_lints` v6 uses stock rules; `flutter_native_splash` generates native launch resources.
+- `lib/main.dart` wraps the app in `ProviderScope` and opens `SplashScreen`, which initializes Supabase, preloads the menu and fades into `MenuScreen`. Riverpod is used for the menu query and cart only; most screens are `StatefulWidget` + direct `Supabase.instance.client` calls. Navigation is imperative (no router package).
 - Features are implemented under `lib/features/{auth,menu,cart,delivery,orders,admin}`; shared services/widgets live in `lib/core`. Empty `data`/`domain` folders still contain `.gitkeep`.
 
 ## Commands
@@ -15,7 +15,7 @@
 - Single test: `flutter test test/widget_test.dart --plain-name "muestra la pantalla inicial de K'OTEMAL"`
 
 ## Supabase
-- `ApiConstants` reads compile-time defines; `SupabaseService.initialize()` throws `StateError` if either is missing, so plain `flutter run` exits at startup.
+- `ApiConstants` reads compile-time defines; `SupabaseService.initialize()` throws `StateError` if either is missing. With plain `flutter run`, `SplashScreen` shows a startup error and retry action instead of the menu.
 - Use `publishableKey` (not deprecated `anonKey`) with `supabase_flutter`.
 - Schema lives only in Supabase, not this repo. Queries assume:
   - `products(id, name, category, description, price, image_url, is_available)`
@@ -38,9 +38,9 @@
 - Supabase is not initialized in widget tests. `test/widget_test.dart` pumps `CartScreen` under a `ProviderScope`; keep tests on Supabase-free widgets or mock `Supabase.instance` first. Guest checkout writes IDs through `GuestOrdersService.saveOrderId()` on both checkout paths.
 
 ## Gotchas
-- `auth_screen.dart` references `assets/images/logo.png`, but there is no `assets/` directory and no `assets:` section in `pubspec.yaml`; it falls back to an icon. Declare assets in `pubspec.yaml` when adding any.
+- `assets/images/logo.png` is used by the launcher icon and animated Flutter splash. `assets/images/logo_splash.png` contains the same logo centered at 62% with a transparent safe margin for native Android 12+ splash masks. Regenerate native launch resources with `dart run flutter_native_splash:create` after changing their configuration.
 - Android background GPS is configured: foreground service (`GeolocatorLocationService`), `ACCESS_BACKGROUND_LOCATION`, notification, battery-optimization, and wake-lock permissions. iOS has only `NSLocationWhenInUseUsageDescription` and no `UIBackgroundModes`, so driver tracking is background-capable only on Android.
-- Menu announcements store `dismissed_announcement_id` and `notified_announcement_id` in SharedPreferences. Optional local alerts reuse `CustomerOrderNotificationService` with notification ID `9999`, `autoCancel: true`, and no foreground service or wake lock.
+- Announcement cards in `MenuScreen` are visual-only; `OrderBackgroundMonitor` owns Realtime/lifecycle notifications and `announcement_background_worker.dart` runs the 15-minute Workmanager task `kotemal_announcements_sync`. They store `dismissed_announcement_id`/`notified_announcement_id` in SharedPreferences and use notification ID `9999`, `autoCancel: true`, with no foreground service or wake lock. Background isolates use the same compile-time Supabase credentials from `ApiConstants`.
 - In-app updates (`UpdateService`/`AppUpdateCard`) read GitHub Releases from `LDavidCastro/kotemal_app` and expect a `.apk` asset, so they are Android-oriented; the cards are hidden on web with `kIsWeb`. Android build needs desugaring, `REQUEST_INSTALL_PACKAGES`, and the `ota_update` FileProvider already in the manifest.
 - Android id/namespace remain placeholders (`com.example.kotemal_app`) and release builds use the debug signing key (`android/app/build.gradle.kts`). Map `userAgentPackageName` is hardcoded as `com.kotemal.app` in map screens, inconsistent with the Android id.
 - Platform folders are Flutter-generated; don't hand-edit `**/generated_plugin_registrant*` or `ios|macos/Flutter/ephemeral/`. `.metadata` marks `lib/main.dart` and `ios/Runner.xcodeproj/project.pbxproj` unmanaged.

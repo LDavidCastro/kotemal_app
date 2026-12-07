@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,7 +19,6 @@ import 'product_customization_dialog.dart';
 import '../../../core/utils/image_focus_helper.dart';
 
 import '../../../core/models/reward_tier.dart';
-import '../../../core/services/customer_order_notification_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/order_background_monitor.dart';
 import '../../../core/services/store_hours_service.dart';
@@ -39,7 +39,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   List<Map<String, dynamic>> _promoBanners = const [];
   SharedPreferences? _announcementPreferences;
   int? _dismissedAnnouncementId;
-  String? _scheduledAnnouncementKey;
+  bool _secondaryDataEnabled = false;
   late final Stream<List<Map<String, dynamic>>> _announcementsStream = _supabase
       .from('announcements')
       .stream(primaryKey: ['id'])
@@ -50,9 +50,17 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   @override
   void initState() {
     super.initState();
-    _checkRole();
-    _loadPromoBanners();
-    _loadAnnouncementPreferences();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() => _secondaryDataEnabled = true);
+      unawaited(
+        Future.wait<void>([
+          _checkRole(refreshMonitor: false),
+          _loadPromoBanners(),
+          _loadAnnouncementPreferences(),
+        ]),
+      );
+    });
   }
 
   Future<void> _loadPromoBanners() async {
@@ -94,42 +102,6 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     return null;
   }
 
-  void _scheduleAnnouncementNotification(Map<String, dynamic> announcement) {
-    final announcementId = (announcement['id'] as num?)?.toInt();
-    if (announcementId == null || _announcementPreferences == null) return;
-
-    final sendPushOnOpen = announcement['send_push_on_open'] == true;
-    final notificationKey = '$announcementId:$sendPushOnOpen';
-    if (_scheduledAnnouncementKey == notificationKey) return;
-    _scheduledAnnouncementKey = notificationKey;
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(_notifyAnnouncementIfNeeded(announcement));
-    });
-  }
-
-  Future<void> _notifyAnnouncementIfNeeded(
-    Map<String, dynamic> announcement,
-  ) async {
-    final preferences = _announcementPreferences;
-    final announcementId = (announcement['id'] as num?)?.toInt();
-    if (preferences == null ||
-        announcementId == null ||
-        announcement['send_push_on_open'] != true) {
-      return;
-    }
-
-    final notifiedId = preferences.getInt('notified_announcement_id');
-    if (notifiedId == announcementId) return;
-
-    await preferences.setInt('notified_announcement_id', announcementId);
-    await CustomerOrderNotificationService.instance.showAnnouncement(
-      title: announcement['title']?.toString() ?? "K'OTEMAL",
-      message: announcement['message']?.toString() ?? '',
-    );
-  }
-
   Future<void> _dismissAnnouncement(int announcementId) async {
     setState(() => _dismissedAnnouncementId = announcementId);
     await _announcementPreferences?.setInt(
@@ -138,7 +110,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     );
   }
 
-  Future<void> _checkRole() async {
+  Future<void> _checkRole({bool refreshMonitor = true}) async {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) {
       if (mounted) {
@@ -147,7 +119,9 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
           _allowedModules = const [];
         });
       }
-      await OrderBackgroundMonitor.instance.refreshSession();
+      if (!kIsWeb && refreshMonitor) {
+        await OrderBackgroundMonitor.instance.refreshSession();
+      }
       return;
     }
 
@@ -173,7 +147,9 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
       }
     }
 
-    await OrderBackgroundMonitor.instance.refreshSession();
+    if (!kIsWeb && refreshMonitor) {
+      await OrderBackgroundMonitor.instance.refreshSession();
+    }
   }
 
   List<String> _parseModules(dynamic value) {
@@ -589,7 +565,9 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     final menuAsync = ref.watch(menuListProvider);
     final cartCount = ref.watch(cartCountProvider);
     final currentUser = Supabase.instance.client.auth.currentUser;
-    final userPoints = ref.watch(userPointsProvider).valueOrNull ?? 0;
+    final userPoints = _secondaryDataEnabled
+        ? ref.watch(userPointsProvider).valueOrNull ?? 0
+        : 0;
     final bestReward = RewardTier.bestAvailableFor(userPoints);
     final showPointsBanner =
         currentUser != null && userPoints >= 150 && bestReward != null;
@@ -746,21 +724,29 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               child: Column(
                 children: [
                   if (isPosStaff) _buildPosModeBanner(context, ref),
-                  StreamBuilder<StoreHoursStatus>(
-                    stream: _storeHoursStream,
-                    builder: (context, snapshot) {
-                      final status = snapshot.data;
-                      if (status == null) {
-                        return _StoreHoursBanner(
-                          status: StoreHoursService.evaluate(
-                            const StoreHoursSettings(),
-                            DateTime.now(),
-                          ),
-                        );
-                      }
-                      return _StoreHoursBanner(status: status);
-                    },
-                  ),
+                  if (!_secondaryDataEnabled)
+                    _StoreHoursBanner(
+                      status: StoreHoursService.evaluate(
+                        const StoreHoursSettings(),
+                        DateTime.now(),
+                      ),
+                    )
+                  else
+                    StreamBuilder<StoreHoursStatus>(
+                      stream: _storeHoursStream,
+                      builder: (context, snapshot) {
+                        final status = snapshot.data;
+                        if (status == null) {
+                          return _StoreHoursBanner(
+                            status: StoreHoursService.evaluate(
+                              const StoreHoursSettings(),
+                              DateTime.now(),
+                            ),
+                          );
+                        }
+                        return _StoreHoursBanner(status: status);
+                      },
+                    ),
                   Expanded(
                     child: menuAsync.when(
                       loading: () =>
@@ -769,33 +755,32 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       data: (products) {
                         return Column(
                           children: [
-                            StreamBuilder<List<Map<String, dynamic>>>(
-                              stream: _announcementsStream,
-                              builder: (context, snapshot) {
-                                final announcement = _latestActiveAnnouncement(
-                                  snapshot.data,
-                                );
-                                if (announcement == null ||
-                                    _announcementPreferences == null) {
-                                  return const SizedBox.shrink();
-                                }
+                            if (_secondaryDataEnabled)
+                              StreamBuilder<List<Map<String, dynamic>>>(
+                                stream: _announcementsStream,
+                                builder: (context, snapshot) {
+                                  final announcement =
+                                      _latestActiveAnnouncement(snapshot.data);
+                                  if (announcement == null ||
+                                      _announcementPreferences == null) {
+                                    return const SizedBox.shrink();
+                                  }
 
-                                _scheduleAnnouncementNotification(announcement);
-                                final announcementId =
-                                    (announcement['id'] as num?)?.toInt();
-                                if (announcementId == null ||
-                                    _dismissedAnnouncementId ==
-                                        announcementId) {
-                                  return const SizedBox.shrink();
-                                }
+                                  final announcementId =
+                                      (announcement['id'] as num?)?.toInt();
+                                  if (announcementId == null ||
+                                      _dismissedAnnouncementId ==
+                                          announcementId) {
+                                    return const SizedBox.shrink();
+                                  }
 
-                                return _AnnouncementCard(
-                                  announcement: announcement,
-                                  onDismiss: () =>
-                                      _dismissAnnouncement(announcementId),
-                                );
-                              },
-                            ),
+                                  return _AnnouncementCard(
+                                    announcement: announcement,
+                                    onDismiss: () =>
+                                        _dismissAnnouncement(announcementId),
+                                  );
+                                },
+                              ),
                             if (showPointsBanner)
                               _buildPointsBanner(
                                 context,
@@ -872,11 +857,13 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
             ),
           ],
         ),
-        bottomNavigationBar: _TodayOrdersBanner(
-          key: ValueKey(currentUser?.id ?? 'guest'),
-          userId: currentUser?.id,
-          onOpenOrders: () => _showOrdersModal(context),
-        ),
+        bottomNavigationBar: _secondaryDataEnabled
+            ? _TodayOrdersBanner(
+                key: ValueKey(currentUser?.id ?? 'guest'),
+                userId: currentUser?.id,
+                onOpenOrders: () => _showOrdersModal(context),
+              )
+            : null,
         floatingActionButton: canManageMenu
             ? Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1203,6 +1190,9 @@ class _PromoBannerCarouselState extends State<_PromoBannerCarousel> {
                       if (imageUrl.isNotEmpty)
                         Image.network(
                           imageUrl,
+                          cacheWidth: imageUrl.toLowerCase().endsWith('.gif')
+                              ? null
+                              : 700,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
                             color: AppColors.surface,
@@ -1489,6 +1479,7 @@ class _ProductList extends ConsumerWidget {
                                   stripImageFocus(item.imageUrl!),
                                   width: 105,
                                   height: 105,
+                                  cacheWidth: 250,
                                   fit: BoxFit.cover,
                                   alignment: parseImageFocus(item.imageUrl),
                                   errorBuilder: (_, _, _) =>
