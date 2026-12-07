@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -17,6 +18,7 @@ import 'product_customization_dialog.dart';
 import '../../../core/utils/image_focus_helper.dart';
 
 import '../../../core/models/reward_tier.dart';
+import '../../../core/services/customer_order_notification_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/order_background_monitor.dart';
 import '../../../core/services/store_hours_service.dart';
@@ -31,9 +33,17 @@ class MenuScreen extends ConsumerStatefulWidget {
 }
 
 class _MenuScreenState extends ConsumerState<MenuScreen> {
+  final _supabase = Supabase.instance.client;
   String _userRole = 'cliente';
   List<String> _allowedModules = const [];
   List<Map<String, dynamic>> _promoBanners = const [];
+  SharedPreferences? _announcementPreferences;
+  int? _dismissedAnnouncementId;
+  String? _scheduledAnnouncementKey;
+  late final Stream<List<Map<String, dynamic>>> _announcementsStream = _supabase
+      .from('announcements')
+      .stream(primaryKey: ['id'])
+      .order('id', ascending: false);
   late final Stream<StoreHoursStatus> _storeHoursStream = StoreHoursService()
       .watchStoreStatus();
 
@@ -42,6 +52,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     super.initState();
     _checkRole();
     _loadPromoBanners();
+    _loadAnnouncementPreferences();
   }
 
   Future<void> _loadPromoBanners() async {
@@ -60,6 +71,71 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     } catch (_) {
       // Las promociones son complementarias: un error no debe bloquear el menú.
     }
+  }
+
+  Future<void> _loadAnnouncementPreferences() async {
+    final preferences = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _announcementPreferences = preferences;
+      _dismissedAnnouncementId = preferences.getInt(
+        'dismissed_announcement_id',
+      );
+    });
+  }
+
+  Map<String, dynamic>? _latestActiveAnnouncement(
+    List<Map<String, dynamic>>? announcements,
+  ) {
+    if (announcements == null) return null;
+    for (final announcement in announcements) {
+      if (announcement['is_active'] == true) return announcement;
+    }
+    return null;
+  }
+
+  void _scheduleAnnouncementNotification(Map<String, dynamic> announcement) {
+    final announcementId = (announcement['id'] as num?)?.toInt();
+    if (announcementId == null || _announcementPreferences == null) return;
+
+    final sendPushOnOpen = announcement['send_push_on_open'] == true;
+    final notificationKey = '$announcementId:$sendPushOnOpen';
+    if (_scheduledAnnouncementKey == notificationKey) return;
+    _scheduledAnnouncementKey = notificationKey;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_notifyAnnouncementIfNeeded(announcement));
+    });
+  }
+
+  Future<void> _notifyAnnouncementIfNeeded(
+    Map<String, dynamic> announcement,
+  ) async {
+    final preferences = _announcementPreferences;
+    final announcementId = (announcement['id'] as num?)?.toInt();
+    if (preferences == null ||
+        announcementId == null ||
+        announcement['send_push_on_open'] != true) {
+      return;
+    }
+
+    final notifiedId = preferences.getInt('notified_announcement_id');
+    if (notifiedId == announcementId) return;
+
+    await preferences.setInt('notified_announcement_id', announcementId);
+    await CustomerOrderNotificationService.instance.showAnnouncement(
+      title: announcement['title']?.toString() ?? "K'OTEMAL",
+      message: announcement['message']?.toString() ?? '',
+    );
+  }
+
+  Future<void> _dismissAnnouncement(int announcementId) async {
+    setState(() => _dismissedAnnouncementId = announcementId);
+    await _announcementPreferences?.setInt(
+      'dismissed_announcement_id',
+      announcementId,
+    );
   }
 
   Future<void> _checkRole() async {
@@ -693,6 +769,33 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       data: (products) {
                         return Column(
                           children: [
+                            StreamBuilder<List<Map<String, dynamic>>>(
+                              stream: _announcementsStream,
+                              builder: (context, snapshot) {
+                                final announcement = _latestActiveAnnouncement(
+                                  snapshot.data,
+                                );
+                                if (announcement == null ||
+                                    _announcementPreferences == null) {
+                                  return const SizedBox.shrink();
+                                }
+
+                                _scheduleAnnouncementNotification(announcement);
+                                final announcementId =
+                                    (announcement['id'] as num?)?.toInt();
+                                if (announcementId == null ||
+                                    _dismissedAnnouncementId ==
+                                        announcementId) {
+                                  return const SizedBox.shrink();
+                                }
+
+                                return _AnnouncementCard(
+                                  announcement: announcement,
+                                  onDismiss: () =>
+                                      _dismissAnnouncement(announcementId),
+                                );
+                              },
+                            ),
                             if (showPointsBanner)
                               _buildPointsBanner(
                                 context,
@@ -830,6 +933,147 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                       label: Text('Ver Carrito ($cartCount)'),
                     )
                   : null),
+      ),
+    );
+  }
+}
+
+class _AnnouncementCard extends StatelessWidget {
+  final Map<String, dynamic> announcement;
+  final VoidCallback onDismiss;
+
+  const _AnnouncementCard({
+    required this.announcement,
+    required this.onDismiss,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = announcement['theme']?.toString().toLowerCase() ?? 'general';
+    final colors = switch (theme) {
+      'navidad' || 'christmas' => const [Color(0xFFB71C1C), Color(0xFF1B5E20)],
+      'anio_nuevo' ||
+      'new_year' ||
+      'new-year' ||
+      'año_nuevo' => const [Color(0xFF101D42), Color(0xFF9A6A00)],
+      'promo' => const [Color(0xFFE65100), Color(0xFFB97A00)],
+      'san_valentin' => const [Color(0xFFC2185B), Color(0xFF8E1537)],
+      'independencia' => const [Color(0xFF64B5E4), Color(0xFFF5F5F5)],
+      'noche_especial' => const [Color(0xFF191919), Color(0xFF8C6D1F)],
+      _ => const [AppColors.secondary, AppColors.primary],
+    };
+    final icon = switch (theme) {
+      'navidad' || 'christmas' => Icons.celebration,
+      'anio_nuevo' ||
+      'new_year' ||
+      'new-year' ||
+      'año_nuevo' => Icons.auto_awesome,
+      'promo' => Icons.local_offer,
+      'san_valentin' => Icons.favorite,
+      'independencia' => Icons.flag,
+      'noche_especial' => Icons.nightlight_round,
+      _ => Icons.campaign,
+    };
+    final title = announcement['title']?.toString() ?? "K'OTEMAL";
+    final message = announcement['message']?.toString() ?? '';
+    final backgroundImageUrl =
+        announcement['bg_image_url']?.toString().trim() ?? '';
+    final hasBackgroundImage = backgroundImageUrl.isNotEmpty;
+    final foregroundColor = !hasBackgroundImage && theme == 'independencia'
+        ? const Color(0xFF12354B)
+        : Colors.white;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      decoration: BoxDecoration(
+        color: colors.first,
+        gradient: hasBackgroundImage
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
+        image: hasBackgroundImage
+            ? DecorationImage(
+                image: NetworkImage(backgroundImageUrl),
+                fit: BoxFit.cover,
+              )
+            : null,
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: colors.first.withValues(alpha: 0.25),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: hasBackgroundImage
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.52),
+                    Colors.black.withValues(alpha: 0.52),
+                  ],
+                )
+              : null,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Icon(icon, color: foregroundColor, size: 26),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          color: foregroundColor,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: onDismiss,
+                    tooltip: 'Cerrar comunicado',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.close, color: foregroundColor),
+                  ),
+                ],
+              ),
+              if (message.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 36, right: 12, top: 2),
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      color: foregroundColor,
+                      fontSize: 13.5,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

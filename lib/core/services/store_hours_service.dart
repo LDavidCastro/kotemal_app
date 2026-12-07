@@ -19,6 +19,8 @@ class StoreHoursSettings {
   final int closeHour;
   final int closeMinute;
   final String manualOverride;
+  final String reportPhone1;
+  final String reportPhone2;
 
   const StoreHoursSettings({
     this.openHour = defaultOpenHour,
@@ -26,6 +28,8 @@ class StoreHoursSettings {
     this.closeHour = defaultCloseHour,
     this.closeMinute = defaultCloseMinute,
     this.manualOverride = 'auto',
+    this.reportPhone1 = '',
+    this.reportPhone2 = '',
   });
 
   StoreHoursSettings copyWith({
@@ -34,6 +38,8 @@ class StoreHoursSettings {
     int? closeHour,
     int? closeMinute,
     String? manualOverride,
+    String? reportPhone1,
+    String? reportPhone2,
   }) {
     return StoreHoursSettings(
       openHour: openHour ?? this.openHour,
@@ -41,6 +47,8 @@ class StoreHoursSettings {
       closeHour: closeHour ?? this.closeHour,
       closeMinute: closeMinute ?? this.closeMinute,
       manualOverride: manualOverride ?? this.manualOverride,
+      reportPhone1: reportPhone1 ?? this.reportPhone1,
+      reportPhone2: reportPhone2 ?? this.reportPhone2,
     );
   }
 
@@ -75,6 +83,8 @@ class StoreHoursSettings {
         'closed' => 'closed',
         _ => 'auto',
       },
+      reportPhone1: map['report_phone_1']?.toString().trim() ?? '',
+      reportPhone2: map['report_phone_2']?.toString().trim() ?? '',
     );
   }
 
@@ -212,7 +222,8 @@ class StoreHoursService {
       final response = await Supabase.instance.client
           .from('store_settings')
           .select(
-            'open_hour, open_minute, close_hour, close_minute, manual_override',
+            'open_hour, open_minute, close_hour, close_minute, manual_override, '
+            'report_phone_1, report_phone_2',
           )
           .eq('id', 1)
           .maybeSingle();
@@ -225,6 +236,39 @@ class StoreHoursService {
       debugPrint('No se pudo consultar store_settings: $error');
       return _cachedSettings ?? const StoreHoursSettings();
     }
+  }
+
+  static String? normalizeWhatsAppPhone(String? phone) {
+    final digits = phone?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.isEmpty) return null;
+    return digits.length == 8 ? '502$digits' : digits;
+  }
+
+  Future<void> updateReportPhones({
+    required String reportPhone1,
+    required String reportPhone2,
+  }) async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) {
+      throw StateError('Debes iniciar sesión como administrador.');
+    }
+
+    final profile = await client
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .maybeSingle();
+    if (profile?['role']?.toString() != 'admin') {
+      throw StateError(
+        'Solo un administrador puede modificar los números de reporte.',
+      );
+    }
+
+    await _updateSettings({
+      'report_phone_1': reportPhone1.trim(),
+      'report_phone_2': reportPhone2.trim(),
+    });
   }
 
   Future<void> updateManualOverride(String manualOverride) async {

@@ -16,6 +16,7 @@ class CustomerOrderNotificationService {
   static const String channelDescription =
       "Estado de tus pedidos de K'OTEMAL en tiempo real";
   static const int customerNotificationId = 8888;
+  static const int announcementNotificationId = 9999;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -153,6 +154,49 @@ class CustomerOrderNotificationService {
       }
     } catch (e) {
       debugPrint('No se pudo mostrar la notificación del pedido $rawId: $e');
+    }
+  }
+
+  /// Muestra un comunicado como notificación local estándar y descartable.
+  ///
+  /// Reutiliza el canal ya inicializado para pedidos, sin payload de navegación,
+  /// servicios en primer plano ni wake locks.
+  Future<void> showAnnouncement({
+    required String title,
+    required String message,
+  }) async {
+    try {
+      await _plugin.show(
+        announcementNotificationId,
+        title,
+        message,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            channelId,
+            channelName,
+            channelDescription: channelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+            enableVibration: true,
+            autoCancel: true,
+            ongoing: false,
+            category: AndroidNotificationCategory.message,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: false,
+            presentSound: true,
+          ),
+          macOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: false,
+            presentSound: true,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('No se pudo mostrar el comunicado: $e');
     }
   }
 

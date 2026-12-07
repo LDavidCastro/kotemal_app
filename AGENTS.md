@@ -25,13 +25,14 @@
   - `promo_banners(id, title, subtitle, image_url, product_id, is_active, sort_order)`; GIFs are uploaded unchanged to `menu-images`
   - `social_links(id, platform, label, url, reward_points, is_active)`; platforms are `instagram|facebook|tiktok|whatsapp`
   - `user_social_claims(user_id, social_link_id, created_at)`; enforce uniqueness on `(user_id, social_link_id)` so each reward is claimed once
+  - `announcements(id, title, message, theme, bg_image_url, send_push_on_open, is_active, created_at)`; themes are `general|navidad|anio_nuevo|promo|san_valentin|independencia|noche_especial`, and publishing/activating one deactivates the others. Optional background images are uploaded unchanged to `menu-images`; clients watch active announcements through Supabase Realtime.
   - `profiles(id, full_name, phone, role, points)`
   - `orders(id, customer_id, total, status, estimated_ready_at, delivery_type, table_number, delivery_latitude, delivery_longitude, driver_latitude, driver_longitude, delivery_notes, customer_phone, delivery_driver_id, guest_device_id, platform)`
   - `order_items(order_id, product_id, quantity, unit_price, notes)`
-  - `store_settings(id, open_hour, open_minute, close_hour, close_minute, manual_override)`; operational row `id = 1`, defaults to 17:00–22:00 and `manual_override` = `auto|open|closed`.
+  - `store_settings(id, open_hour, open_minute, close_hour, close_minute, manual_override, report_phone_1, report_phone_2)`; operational row `id = 1`, defaults to 17:00–22:00, `manual_override` = `auto|open|closed`, and optional WhatsApp daily-report recipients in `report_phone_1`/`report_phone_2`; only `admin` can edit them from `AdminHubScreen`, and `StoreHoursService.updateReportPhones()` verifies `profiles.role` before updating.
   - Storage bucket `menu-images`, read via public URLs.
 - Conventional values: `profiles.role` = `cliente|cocinero|repartidor|admin`; order `status` = `pendiente|en cocina|listo|en camino|entregado|cancelado`; `delivery_type` = `local|para_llevar|domicilio` (Guatemala/Sololá context).
-- Guest checkout inserts `customer_id: null`; RLS must allow anonymous order inserts and public menu/customization reads. Realtime uses `.stream(primaryKey: ['id'])` on `orders`/`profiles`.
+- Guest checkout inserts `customer_id: null`; RLS must allow anonymous order inserts and public menu/customization reads. Realtime uses `.stream(primaryKey: ['id'])` on `orders`/`profiles`/`announcements`.
 
 ## Testing
 - Supabase is not initialized in widget tests. `test/widget_test.dart` pumps `CartScreen` under a `ProviderScope`; keep tests on Supabase-free widgets or mock `Supabase.instance` first. Guest checkout writes IDs through `GuestOrdersService.saveOrderId()` on both checkout paths.
@@ -39,6 +40,7 @@
 ## Gotchas
 - `auth_screen.dart` references `assets/images/logo.png`, but there is no `assets/` directory and no `assets:` section in `pubspec.yaml`; it falls back to an icon. Declare assets in `pubspec.yaml` when adding any.
 - Android background GPS is configured: foreground service (`GeolocatorLocationService`), `ACCESS_BACKGROUND_LOCATION`, notification, battery-optimization, and wake-lock permissions. iOS has only `NSLocationWhenInUseUsageDescription` and no `UIBackgroundModes`, so driver tracking is background-capable only on Android.
+- Menu announcements store `dismissed_announcement_id` and `notified_announcement_id` in SharedPreferences. Optional local alerts reuse `CustomerOrderNotificationService` with notification ID `9999`, `autoCancel: true`, and no foreground service or wake lock.
 - In-app updates (`UpdateService`/`AppUpdateCard`) read GitHub Releases from `LDavidCastro/kotemal_app` and expect a `.apk` asset, so they are Android-oriented; the cards are hidden on web with `kIsWeb`. Android build needs desugaring, `REQUEST_INSTALL_PACKAGES`, and the `ota_update` FileProvider already in the manifest.
 - Android id/namespace remain placeholders (`com.example.kotemal_app`) and release builds use the debug signing key (`android/app/build.gradle.kts`). Map `userAgentPackageName` is hardcoded as `com.kotemal.app` in map screens, inconsistent with the Android id.
 - Platform folders are Flutter-generated; don't hand-edit `**/generated_plugin_registrant*` or `ios|macos/Flutter/ephemeral/`. `.metadata` marks `lib/main.dart` and `ios/Runner.xcodeproj/project.pbxproj` unmanaged.

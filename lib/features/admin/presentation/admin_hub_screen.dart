@@ -425,6 +425,30 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
     );
   }
 
+  Future<void> _editReportPhones() async {
+    final status = _status;
+    if (status == null || _isSaving) return;
+
+    final updatedSettings = await showDialog<StoreHoursSettings>(
+      context: context,
+      builder: (_) => _ReportPhonesAdminDialog(settings: status.settings),
+    );
+    if (updatedSettings == null || !mounted) return;
+    setState(() {
+      _status = StoreHoursService.evaluate(updatedSettings, DateTime.now());
+    });
+  }
+
+  String _reportPhonesSummary(StoreHoursSettings settings) {
+    final phones = [
+      if (settings.reportPhone1.isNotEmpty)
+        'Número 1: ${settings.reportPhone1}',
+      if (settings.reportPhone2.isNotEmpty)
+        'Número 2: ${settings.reportPhone2}',
+    ];
+    return phones.isEmpty ? 'Sin configurar' : phones.join('\n');
+  }
+
   Color _badgeColor(StoreHoursState state) => switch (state) {
     StoreHoursState.open => Colors.green.shade700,
     StoreHoursState.early => Colors.amber.shade800,
@@ -553,6 +577,18 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
                   ),
                 ],
               ),
+              const Divider(height: 24),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.contact_phone_outlined,
+                  color: Color(0xFFC25229),
+                ),
+                title: const Text('Números de Reporte WhatsApp'),
+                subtitle: Text(_reportPhonesSummary(status.settings)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _isSaving ? null : _editReportPhones,
+              ),
               if (_isSaving) ...[
                 const SizedBox(height: 12),
                 const LinearProgressIndicator(minHeight: 3),
@@ -561,6 +597,133 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ReportPhonesAdminDialog extends StatefulWidget {
+  const _ReportPhonesAdminDialog({required this.settings});
+
+  final StoreHoursSettings settings;
+
+  @override
+  State<_ReportPhonesAdminDialog> createState() =>
+      _ReportPhonesAdminDialogState();
+}
+
+class _ReportPhonesAdminDialogState extends State<_ReportPhonesAdminDialog> {
+  late final _phone1Controller = TextEditingController(
+    text: widget.settings.reportPhone1,
+  );
+  late final _phone2Controller = TextEditingController(
+    text: widget.settings.reportPhone2,
+  );
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _phone1Controller.dispose();
+    _phone2Controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final phone1 = _phone1Controller.text.trim();
+    final phone2 = _phone2Controller.text.trim();
+    if ((phone1.isNotEmpty &&
+            StoreHoursService.normalizeWhatsAppPhone(phone1) == null) ||
+        (phone2.isNotEmpty &&
+            StoreHoursService.normalizeWhatsAppPhone(phone2) == null)) {
+      setState(() => _error = 'Ingresa números de WhatsApp válidos.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await StoreHoursService().updateReportPhones(
+        reportPhone1: phone1,
+        reportPhone2: phone2,
+      );
+      if (!mounted) return;
+      Navigator.pop(
+        context,
+        widget.settings.copyWith(reportPhone1: phone1, reportPhone2: phone2),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = 'No se pudieron guardar los números: $error';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Números de Reporte WhatsApp'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _phone1Controller,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Número 1 (Ej. Socio / Dueño)',
+                hintText: 'Ej. 55551234',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _phone2Controller,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Número 2 (Ej. Esposa / Administración)',
+                hintText: 'Ej. 55554321',
+                prefixIcon: Icon(Icons.manage_accounts_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Para Guatemala, si el número tiene 8 dígitos se agregará '
+              'automáticamente el prefijo 502 al abrir WhatsApp.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton.icon(
+          onPressed: _saving ? null : _save,
+          icon: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(_saving ? 'Guardando...' : 'Guardar'),
+        ),
+      ],
     );
   }
 }

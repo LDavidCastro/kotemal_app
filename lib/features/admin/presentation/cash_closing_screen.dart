@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/excel_report_service.dart';
+import '../../../core/services/store_hours_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/share_excel_file.dart';
 import '../../../core/utils/share_pdf_file.dart';
@@ -48,7 +49,9 @@ DateTime? _parseDate(Object? value) {
 
 DateTime _closureCutoff(Map<String, dynamic> closure) {
   return _parseDate(
-        closure['closed_at'] ?? closure['created_at'] ?? closure['closure_date'],
+        closure['closed_at'] ??
+            closure['created_at'] ??
+            closure['closure_date'],
       ) ??
       DateTime.now();
 }
@@ -59,7 +62,8 @@ String _fileDate(DateTime value) {
   return '${value.year}$month$day';
 }
 
-String _shortDate(DateTime value) => Formatters.dateTime(value).split(' ').first;
+String _shortDate(DateTime value) =>
+    Formatters.dateTime(value).split(' ').first;
 
 const _rangeOptions = [
   'Últimos 7 días',
@@ -138,7 +142,9 @@ String _orderDishes(Map<String, dynamic> order) {
 
   final dishes = <String>[];
   for (final raw in items) {
-    final item = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+    final item = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : <String, dynamic>{};
     final quantity = (item['quantity'] as num?)?.toInt() ?? 1;
     final product = item['products'];
     final productName = product is Map
@@ -146,9 +152,7 @@ String _orderDishes(Map<String, dynamic> order) {
         : 'Producto';
     final notes = item['notes']?.toString().trim() ?? '';
 
-    dishes.add(
-      '${quantity}x $productName${notes.isEmpty ? '' : ' ($notes)'}',
-    );
+    dishes.add('${quantity}x $productName${notes.isEmpty ? '' : ' ($notes)'}');
   }
 
   return dishes.join(' | ');
@@ -187,81 +191,232 @@ String _orderDishes(Map<String, dynamic> order) {
   return (sin: '', extras: text);
 }
 
-Future<void> _shareWhatsAppSummary({
+String _buildDailyWhatsAppReport({
+  required DateTime date,
   required List<Map<String, dynamic>> orders,
-  required DateTime cutoff,
-  Object? closureId,
-  String? notes,
-  _ReportStats? stats,
-  double expenses = 0,
-  List<Map<String, dynamic>> expensesList = const [],
-}) async {
-  final report = stats ?? _ReportStats.fromOrders(orders);
+  required List<Map<String, dynamic>> expenses,
+}) {
+  final completedOrders = orders
+      .where(
+        (order) => order['status']?.toString().toLowerCase() != 'cancelado',
+      )
+      .toList();
+  final cancelledCount = orders.length - completedOrders.length;
+  final stats = _ReportStats.fromOrders(completedOrders);
+  final expensesTotal = expenses.fold<double>(
+    0,
+    (total, expense) => total + ((expense['amount'] as num?)?.toDouble() ?? 0),
+  );
+  final topProducts = _pdfTopProducts(completedOrders).take(3).toList();
 
   final buffer = StringBuffer()
-    ..writeln('*📊 REPORTE DE CIERRE DE CAJA - K\'OTEMAL*')
+    ..writeln('📊 *REPORTE DIARIO - K\'OTEMAL*')
+    ..writeln('📅 Fecha: ${_shortDate(date)}')
     ..writeln()
-    ..writeln('📅 Fecha/hora del corte: ${Formatters.dateTime(cutoff)}')
-    ..writeln(
-      closureId != null ? '🆔 Cierre: #$closureId' : '🆔 Corte en curso',
-    )
-    ..writeln()
-    ..writeln('🧾 Total de órdenes cerradas: ${report.totalOrders}')
-    ..writeln()
-    ..writeln('*Métodos de pago*')
-    ..writeln('💵 Efectivo: ${Formatters.currency(report.cash)}')
-    ..writeln('🏦 Transferencia: ${Formatters.currency(report.transfer)}')
-    ..writeln()
-    ..writeln('*Modalidades*')
-    ..writeln(
-      '🍽️ En local: ${report.localCount} '
-      '(${Formatters.currency(report.localTotal)})',
-    )
-    ..writeln(
-      '🥡 Para llevar: ${report.takeawayCount} '
-      '(${Formatters.currency(report.takeawayTotal)})',
-    )
-    ..writeln(
-      '🛵 Domicilio: ${report.deliveryCount} '
-      '(${Formatters.currency(report.deliveryTotal)})',
-    )
-    ..writeln()
-    ..writeln('*💸 GASTOS DEL TURNO: ${Formatters.currency(expenses)}*');
+    ..writeln('💰 *RESUMEN FINANCIERO*')
+    ..writeln('Ventas Totales: ${Formatters.currency(stats.revenue)}')
+    ..writeln('💵 Efectivo: ${Formatters.currency(stats.cash)}')
+    ..writeln('🏦 Transferencia: ${Formatters.currency(stats.transfer)}')
+    ..writeln('📉 Gastos del día: ${Formatters.currency(expensesTotal)}');
 
-  if (expensesList.isNotEmpty) {
-    buffer.writeln();
-    for (final expense in expensesList) {
-      final amount = (expense['amount'] as num?)?.toDouble() ?? 0;
-      final methodLabel = expense['payment_method']?.toString() == 'transferencia'
-          ? 'Transf'
-          : 'Efec';
-      final registeredBy =
-          expense['registered_by_name']?.toString().trim() ?? '—';
-      buffer.writeln(
-        '• ${expense['category']?.toString() ?? 'Gasto'} '
-        '(${Formatters.currency(amount)} $methodLabel) · Por: $registeredBy',
-      );
-    }
+  for (final expense in expenses) {
+    final category = expense['category']?.toString().trim() ?? '';
+    final description = expense['description']?.toString().trim() ?? '';
+    final concept = category.isEmpty
+        ? (description.isEmpty ? 'Gasto' : description)
+        : description.isEmpty
+        ? category
+        : '$category - $description';
+    final amount = (expense['amount'] as num?)?.toDouble() ?? 0;
+    buffer.writeln('  • $concept: ${Formatters.currency(amount)}');
   }
 
   buffer
+    ..writeln(
+      '✅ *Ganancia Neta en Caja: '
+      '${Formatters.currency(stats.revenue - expensesTotal)}*',
+    )
     ..writeln()
-    ..writeln('*💰 TOTAL RECAUDADO: ${Formatters.currency(report.revenue)}*')
-    ..writeln('*🏦 BALANCE NETO: ${Formatters.currency(report.revenue - expenses)}*');
+    ..writeln('🧾 *PEDIDOS DEL DÍA*')
+    ..writeln('Total completados: ${stats.totalOrders}')
+    ..writeln(
+      '🍽️ En Local: ${stats.localCount} | '
+      '🛍️ Para Llevar: ${stats.takeawayCount} | '
+      '🛵 A Domicilio: ${stats.deliveryCount}',
+    )
+    ..writeln('❌ Cancelados: $cancelledCount')
+    ..writeln()
+    ..writeln('🏆 *TOP 3 PLATILLOS MÁS VENDIDOS DEL DÍA*');
 
-  final trimmedNotes = notes?.trim() ?? '';
-  if (trimmedNotes.isNotEmpty) {
-    buffer
-      ..writeln()
-      ..writeln('📝 Notas del cierre: $trimmedNotes');
+  if (topProducts.isEmpty) {
+    buffer.writeln('Sin platillos vendidos.');
+  } else {
+    for (var index = 0; index < topProducts.length; index++) {
+      final product = topProducts[index];
+      buffer.writeln('${index + 1}. ${product.name} (${product.quantity} uds)');
+    }
+  }
+
+  return buffer.toString().trimRight();
+}
+
+Future<String> _fetchDailyWhatsAppReport(DateTime date) async {
+  final day = DateTime(date.year, date.month, date.day);
+  final nextDay = day.add(const Duration(days: 1));
+  final startIso = day.toUtc().toIso8601String();
+  final endIso = nextDay.toUtc().toIso8601String();
+  final supabase = Supabase.instance.client;
+
+  final results = await Future.wait([
+    supabase
+        .from('orders')
+        .select(
+          'id, total, status, payment_method, delivery_type, created_at, '
+          'order_items(quantity, unit_price, products(name))',
+        )
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('created_at', ascending: true),
+    supabase
+        .from('expenses')
+        .select('amount, category, description, created_at')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('created_at', ascending: true),
+  ]);
+
+  return _buildDailyWhatsAppReport(
+    date: day,
+    orders: (results[0] as List).cast<Map<String, dynamic>>(),
+    expenses: (results[1] as List).cast<Map<String, dynamic>>(),
+  );
+}
+
+Future<void> _launchWhatsAppReport(String report, String phone) async {
+  final normalizedPhone = StoreHoursService.normalizeWhatsAppPhone(phone);
+  if (normalizedPhone == null) {
+    throw Exception('El número de WhatsApp no es válido.');
   }
 
   final uri = Uri.parse(
-    'https://wa.me/?text=${Uri.encodeComponent(buffer.toString())}',
+    'https://wa.me/$normalizedPhone?text=${Uri.encodeComponent(report)}',
   );
   final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!launched) {
     throw Exception('No se pudo abrir WhatsApp.');
+  }
+}
+
+Future<void> _shareDailyWhatsAppReport(String report) {
+  return SharePlus.instance.share(
+    ShareParams(text: report, subject: 'Reporte Diario - K\'OTEMAL'),
+  );
+}
+
+enum _DailyReportAction { phone1, phone2, share }
+
+Future<void> _showDailyWhatsAppOptions({
+  required BuildContext context,
+  required DateTime date,
+  required StoreHoursSettings settings,
+}) async {
+  final phone1 = StoreHoursService.normalizeWhatsAppPhone(
+    settings.reportPhone1,
+  );
+  final phone2 = StoreHoursService.normalizeWhatsAppPhone(
+    settings.reportPhone2,
+  );
+  final action = await showModalBottomSheet<_DailyReportAction>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Reporte Diario WhatsApp',
+              style: Theme.of(
+                sheetContext,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _shortDate(date),
+              style: const TextStyle(color: Colors.black54),
+            ),
+            const SizedBox(height: 20),
+            if (phone1 == null && phone2 == null)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.info_outline, color: Colors.black54),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Pide al administrador configurar los números de '
+                        'reporte en el Panel de Control.',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (phone1 != null) ...[
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green.shade700,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: () =>
+                    Navigator.pop(sheetContext, _DailyReportAction.phone1),
+                icon: const Icon(Icons.chat),
+                label: const Text('Enviar a Número 1'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (phone2 != null) ...[
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.green.shade700,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+                onPressed: () =>
+                    Navigator.pop(sheetContext, _DailyReportAction.phone2),
+                icon: const Icon(Icons.chat),
+                label: const Text('Enviar a Número 2'),
+              ),
+              const SizedBox(height: 10),
+            ],
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: () =>
+                  Navigator.pop(sheetContext, _DailyReportAction.share),
+              icon: const Icon(Icons.share),
+              label: const Text('Compartir WhatsApp'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  if (action == null || !context.mounted) return;
+  final report = await _fetchDailyWhatsAppReport(date);
+  if (!context.mounted) return;
+  switch (action) {
+    case _DailyReportAction.phone1:
+      if (phone1 != null) await _launchWhatsAppReport(report, phone1);
+    case _DailyReportAction.phone2:
+      if (phone2 != null) await _launchWhatsAppReport(report, phone2);
+    case _DailyReportAction.share:
+      await _shareDailyWhatsAppReport(report);
   }
 }
 
@@ -322,7 +477,8 @@ Future<void> _exportCompletePdfReport({
   List<Map<String, dynamic>> closures = const [],
 }) async {
   final report = stats ?? _ReportStats.fromOrders(orders);
-  final reportTitle = title ??
+  final reportTitle =
+      title ??
       (closureId != null
           ? 'Cierre #$closureId - ${_shortDate(cutoff)}'
           : 'Cierre de Caja Activo');
@@ -346,7 +502,8 @@ Future<void> _exportCompletePdfReport({
       fileNameOverrides: [file.name],
       subject: 'Reporte completo K\'OTEMAL',
       title: 'Reporte PDF completo K\'OTEMAL',
-      text: '📄 $reportTitle — K\'OTEMAL\n'
+      text:
+          '📄 $reportTitle — K\'OTEMAL\n'
           'Total recaudado: ${Formatters.currency(report.revenue)}\n'
           'Gastos: ${Formatters.currency(expenses)}\n'
           'Balance neto: ${Formatters.currency(report.revenue - expenses)}',
@@ -384,11 +541,17 @@ Future<Uint8List> _buildCompletePdfReport({
         children: [
           pw.Text(
             'K\'OTEMAL · Reporte de cierre de caja',
-            style: pw.TextStyle(fontSize: 7, color: PdfColor.fromHex('#616161')),
+            style: pw.TextStyle(
+              fontSize: 7,
+              color: PdfColor.fromHex('#616161'),
+            ),
           ),
           pw.Text(
             'Página ${context.pageNumber} de ${context.pagesCount}',
-            style: pw.TextStyle(fontSize: 7, color: PdfColor.fromHex('#616161')),
+            style: pw.TextStyle(
+              fontSize: 7,
+              color: PdfColor.fromHex('#616161'),
+            ),
           ),
         ],
       ),
@@ -468,7 +631,10 @@ Future<Uint8List> _buildCompletePdfReport({
             ),
             child: pw.Text(
               'Notas del turno / arqueo de caja:\n$trimmedNotes',
-              style: pw.TextStyle(fontSize: 9, color: PdfColor.fromHex('#4B2618')),
+              style: pw.TextStyle(
+                fontSize: 9,
+                color: PdfColor.fromHex('#4B2618'),
+              ),
             ),
           ),
         ],
@@ -595,6 +761,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   double _expensesTotal = 0;
   double _expensesCash = 0;
   double _expensesTransfer = 0;
+  StoreHoursSettings _reportSettings = const StoreHoursSettings();
 
   @override
   void initState() {
@@ -661,6 +828,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
         }
       }
 
+      final reportSettings = await StoreHoursService().getSettings(
+        forceRefresh: true,
+      );
+
       if (!mounted) return;
       setState(() {
         _paidOrders = orders;
@@ -671,6 +842,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
         _expensesTotal = expTotal;
         _expensesCash = expCash;
         _expensesTransfer = expTransfer;
+        _reportSettings = reportSettings;
         _loading = false;
       });
     } catch (e) {
@@ -694,14 +866,11 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   }
 
   Future<void> _shareActiveSummary() async {
-    if (_paidOrders.isEmpty) return;
-
     await _runReportAction(
-      () => _shareWhatsAppSummary(
-        orders: _paidOrders,
-        cutoff: DateTime.now(),
-        expenses: _expensesTotal,
-        expensesList: _openExpenses,
+      () => _showDailyWhatsAppOptions(
+        context: context,
+        date: DateTime.now(),
+        settings: _reportSettings,
       ),
     );
   }
@@ -743,7 +912,9 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     final user = _supabase.auth.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Debes iniciar sesión como administrador.')),
+        const SnackBar(
+          content: Text('Debes iniciar sesión como administrador.'),
+        ),
       );
       return;
     }
@@ -881,16 +1052,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
       if (!mounted || action == null) return;
 
       if (action == 'whatsapp') {
-        await _runReportAction(
-          () => _shareWhatsAppSummary(
-            orders: closedOrders,
-            cutoff: DateTime.now(),
-            closureId: newClosureId,
-            notes: closureNotes,
-            expenses: closedExpenses,
-            expensesList: closedExpensesList,
-          ),
-        );
+        await _shareActiveSummary();
       } else if (action == 'excel') {
         await _runReportAction(() async {
           final orders = await _fetchOrdersWithItems(closedOrderIds);
@@ -920,18 +1082,16 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _closing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al cerrar la caja: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error al cerrar la caja: $e')));
     }
   }
 
   Future<void> _openHistory() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => const _ClosureHistoryScreen(),
-      ),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const _ClosureHistoryScreen()));
     if (!mounted) return;
     await _loadSummary();
   }
@@ -964,8 +1124,8 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : _buildContent(),
+          ? _buildError()
+          : _buildContent(),
     );
   }
 
@@ -978,7 +1138,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.red),
             const SizedBox(height: 12),
-            Text('Error al cargar el resumen: $_error', textAlign: TextAlign.center),
+            Text(
+              'Error al cargar el resumen: $_error',
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadSummary,
@@ -1042,7 +1205,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                     SizedBox(height: 4),
                     Text(
                       'Órdenes abiertas',
-                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -1059,7 +1225,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
                     ),
                     Text(
                       '${_paidOrders.length} orden(es)',
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.black54,
+                      ),
                     ),
                   ],
                 ),
@@ -1101,7 +1270,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
           ),
         const SizedBox(height: 8),
         _ClosingReportButtons(
-          onWhatsApp: _paidOrders.isEmpty ? null : _shareActiveSummary,
+          onWhatsApp: _shareActiveSummary,
           onExcel: _paidOrders.isEmpty ? null : _exportActiveCsv,
           onPdf: _paidOrders.isEmpty ? null : _exportActivePdf,
         ),
@@ -1123,8 +1292,8 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
           )
         else
           ..._paidOrders.asMap().entries.map(
-                (entry) => _buildOrderTile(entry.value, entry.key + 1),
-              ),
+            (entry) => _buildOrderTile(entry.value, entry.key + 1),
+          ),
       ],
     );
   }
@@ -1342,7 +1511,9 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: CircleAvatar(
-          backgroundColor: isCash ? Colors.green.shade100 : Colors.blue.shade100,
+          backgroundColor: isCash
+              ? Colors.green.shade100
+              : Colors.blue.shade100,
           child: Icon(
             isCash ? Icons.payments : Icons.account_balance,
             color: isCash ? Colors.green : Colors.blue,
@@ -1355,7 +1526,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
         ),
         trailing: Text(
           Formatters.currency(total),
-          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.green,
+          ),
         ),
       ),
     );
@@ -1386,7 +1560,10 @@ class _SummaryCard extends StatelessWidget {
           children: [
             Icon(icon, color: color),
             const SizedBox(height: 8),
-            Text(title, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 13, color: Colors.black54),
+            ),
             const SizedBox(height: 4),
             Text(
               Formatters.currency(amount),
@@ -1548,6 +1725,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
   String? _error;
   String _selectedRange = 'Todo el historial';
   List<Map<String, dynamic>> _closures = [];
+  StoreHoursSettings _reportSettings = const StoreHoursSettings();
 
   List<Map<String, dynamic>> get _filteredClosures {
     final range = _dateRangeForOption(_selectedRange);
@@ -1576,9 +1754,14 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
           .order('closure_date', ascending: false)
           .order('id', ascending: false);
 
+      final reportSettings = await StoreHoursService().getSettings(
+        forceRefresh: true,
+      );
+
       if (!mounted) return;
       setState(() {
         _closures = (data as List).cast<Map<String, dynamic>>();
+        _reportSettings = reportSettings;
         _loading = false;
       });
     } catch (e) {
@@ -1605,6 +1788,17 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
     }
   }
 
+  Future<void> _shareDailyClosureReport(Map<String, dynamic> closure) async {
+    final date = _parseDate(closure['closure_date']) ?? _closureCutoff(closure);
+    await _runReportAction(
+      () => _showDailyWhatsAppOptions(
+        context: context,
+        date: date,
+        settings: _reportSettings,
+      ),
+    );
+  }
+
   Future<void> _shareAllHistoryWhatsApp() async {
     final closures = _filteredClosures;
     if (closures.isEmpty) return;
@@ -1626,7 +1820,9 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
         ..writeln(
           '🏦 Transferencia acumulada: ${Formatters.currency(totals.transfer)}',
         )
-        ..writeln('💸 Gastos acumulados: ${Formatters.currency(totals.expenses)}')
+        ..writeln(
+          '💸 Gastos acumulados: ${Formatters.currency(totals.expenses)}',
+        )
         ..writeln()
         ..writeln(
           '*💰 TOTAL GENERAL RECAUDADO: ${Formatters.currency(totals.revenue)}*',
@@ -1789,9 +1985,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
 
   Future<void> _openClosureDetail(Map<String, dynamic> closure) async {
     final reopened = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => _ClosureDetailView(closure: closure),
-      ),
+      MaterialPageRoute(builder: (_) => _ClosureDetailView(closure: closure)),
     );
 
     if (!mounted) return;
@@ -1837,15 +2031,17 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Cierre reabierto. Las órdenes volvieron a la caja activa.'),
+          content: Text(
+            'Cierre reabierto. Las órdenes volvieron a la caja activa.',
+          ),
         ),
       );
       _reload();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al reabrir el cierre: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error al reabrir el cierre: $e')));
     }
   }
 
@@ -1872,8 +2068,8 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildHistoryError()
-              : _buildHistoryContent(),
+          ? _buildHistoryError()
+          : _buildHistoryContent(),
     );
   }
 
@@ -1891,10 +2087,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _reload,
-              child: const Text('Reintentar'),
-            ),
+            ElevatedButton(onPressed: _reload, child: const Text('Reintentar')),
           ],
         ),
       ),
@@ -1961,8 +2154,9 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
                 side: BorderSide(
-                  color:
-                      selected ? Colors.deepPurple.shade300 : Colors.transparent,
+                  color: selected
+                      ? Colors.deepPurple.shade300
+                      : Colors.transparent,
                 ),
               ),
               onSelected: (_) {
@@ -2069,7 +2263,11 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.event, size: 18, color: AppColors.secondary),
+                      const Icon(
+                        Icons.event,
+                        size: 18,
+                        color: AppColors.secondary,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         dateLabel,
@@ -2080,9 +2278,23 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
                       ),
                     ],
                   ),
-                  Text(
-                    '$totalOrders orden(es)',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$totalOrders orden(es)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.black54,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => _shareDailyClosureReport(closure),
+                        icon: const Icon(Icons.chat, color: Colors.green),
+                        tooltip: 'Enviar Reporte Diario WhatsApp',
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -2180,6 +2392,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
   String? _error;
   List<Map<String, dynamic>> _orders = [];
   List<Map<String, dynamic>> _expenses = [];
+  StoreHoursSettings _reportSettings = const StoreHoursSettings();
 
   DateTime get _cutoff => _closureCutoff(widget.closure);
 
@@ -2212,10 +2425,15 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
             .order('created_at', ascending: false),
       ]);
 
+      final reportSettings = await StoreHoursService().getSettings(
+        forceRefresh: true,
+      );
+
       if (!mounted) return;
       setState(() {
         _orders = (results[0] as List).cast<Map<String, dynamic>>();
         _expenses = (results[1] as List).cast<Map<String, dynamic>>();
+        _reportSettings = reportSettings;
         _loading = false;
       });
     } catch (e) {
@@ -2243,17 +2461,12 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
       : _ReportStats.fromClosure(widget.closure);
 
   Future<void> _shareSummary() async {
-    final totalExpenses =
-        (widget.closure['total_expenses'] as num?)?.toDouble() ?? 0;
+    final date = _parseDate(widget.closure['closure_date']) ?? _cutoff;
     await _runReportAction(
-      () => _shareWhatsAppSummary(
-        orders: _orders,
-        cutoff: _cutoff,
-        closureId: widget.closure['id'],
-        notes: widget.closure['notes']?.toString(),
-        stats: _stats,
-        expenses: totalExpenses,
-        expensesList: _expenses,
+      () => _showDailyWhatsAppOptions(
+        context: context,
+        date: date,
+        settings: _reportSettings,
       ),
     );
   }
@@ -2330,9 +2543,9 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _reopening = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al reabrir el cierre: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error al reabrir el cierre: $e')));
     }
   }
 
@@ -2359,8 +2572,8 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : _buildContent(),
+          ? _buildError()
+          : _buildContent(),
     );
   }
 
@@ -2406,7 +2619,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
             ),
             onPressed: _shareSummary,
             icon: const Icon(Icons.chat),
-            label: const Text('Enviar Resumen WhatsApp'),
+            label: const Text('Enviar Reporte Diario WhatsApp'),
           ),
         ),
         const SizedBox(height: 8),
@@ -2461,8 +2674,8 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
           )
         else
           ..._orders.asMap().entries.map(
-                (entry) => _buildOrderCard(entry.value, entry.key + 1),
-              ),
+            (entry) => _buildOrderCard(entry.value, entry.key + 1),
+          ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
@@ -2485,7 +2698,8 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     final totalCash =
         (widget.closure['total_cash'] as num?)?.toDouble() ?? stats.cash;
     final totalTransfer =
-        (widget.closure['total_transfer'] as num?)?.toDouble() ?? stats.transfer;
+        (widget.closure['total_transfer'] as num?)?.toDouble() ??
+        stats.transfer;
     final totalRevenue =
         (widget.closure['total_revenue'] as num?)?.toDouble() ?? stats.revenue;
     final totalExpenses =
@@ -2579,7 +2793,11 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
             const Divider(height: 20),
-            _buildModalityRow('🍽️ En local', stats.localCount, stats.localTotal),
+            _buildModalityRow(
+              '🍽️ En local',
+              stats.localCount,
+              stats.localTotal,
+            ),
             _buildModalityRow(
               '🥡 Para llevar',
               stats.takeawayCount,
@@ -2729,8 +2947,9 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
               children: [
                 CircleAvatar(
                   radius: 18,
-                  backgroundColor:
-                      isCash ? Colors.green.shade100 : Colors.blue.shade100,
+                  backgroundColor: isCash
+                      ? Colors.green.shade100
+                      : Colors.blue.shade100,
                   child: Icon(
                     isCash ? Icons.payments : Icons.account_balance,
                     size: 18,
@@ -2768,10 +2987,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
               ],
             ),
             const Divider(height: 16),
-            Text(
-              _orderDishes(order),
-              style: const TextStyle(fontSize: 13),
-            ),
+            Text(_orderDishes(order), style: const TextStyle(fontSize: 13)),
           ],
         ),
       ),
@@ -2898,9 +3114,7 @@ List<List<String>> _pdfClosureRows(List<Map<String, dynamic>> closures) {
         '${closure['id']}',
         date != null ? _shortDate(date) : '',
         '${(closure['total_orders'] as num?)?.toInt() ?? 0}',
-        Formatters.currency(
-          (closure['total_cash'] as num?)?.toDouble() ?? 0,
-        ),
+        Formatters.currency((closure['total_cash'] as num?)?.toDouble() ?? 0),
         Formatters.currency(
           (closure['total_transfer'] as num?)?.toDouble() ?? 0,
         ),
@@ -2996,20 +3210,14 @@ pw.Widget _pdfReportHeader({
         pw.SizedBox(height: 4),
         pw.Text(
           'Generado: ${Formatters.dateTime(generatedAt)}',
-          style: pw.TextStyle(
-            fontSize: 8,
-            color: PdfColor.fromHex('#FAF6F1'),
-          ),
+          style: pw.TextStyle(fontSize: 8, color: PdfColor.fromHex('#FAF6F1')),
         ),
       ],
     ),
   );
 }
 
-pw.Widget _pdfKpiRow({
-  required _ReportStats stats,
-  required double expenses,
-}) {
+pw.Widget _pdfKpiRow({required _ReportStats stats, required double expenses}) {
   return pw.Row(
     children: [
       pw.Expanded(
@@ -3115,7 +3323,10 @@ pw.Widget _pdfBarRow({
           width: labelWidth,
           child: pw.Text(
             label,
-            style: pw.TextStyle(fontSize: 8, color: PdfColor.fromHex('#4B2618')),
+            style: pw.TextStyle(
+              fontSize: 8,
+              color: PdfColor.fromHex('#4B2618'),
+            ),
           ),
         ),
         pw.SizedBox(width: 5),
@@ -3242,8 +3453,8 @@ pw.Widget _pdfStyledTable({
             color: highlightLastRow && index == rows.length - 1
                 ? PdfColor.fromHex('#E8F5E9')
                 : index.isEven
-                    ? PdfColor.fromHex('#FFFFFF')
-                    : PdfColor.fromHex('#FAF6F1'),
+                ? PdfColor.fromHex('#FFFFFF')
+                : PdfColor.fromHex('#FAF6F1'),
           ),
           children: [
             for (var column = 0; column < headers.length; column++)
