@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/share_excel_file.dart';
 
@@ -34,11 +35,7 @@ class UnitConverter {
       'kg': 1000.0,
       'mg': 0.001,
     },
-    'volume': {
-      'ml': 1.0,
-      'fl_oz': 29.5735,
-      'L': 1000.0,
-    },
+    'volume': {'ml': 1.0, 'fl_oz': 29.5735, 'L': 1000.0},
     'count': {'unidad': 1.0},
   };
 
@@ -96,7 +93,10 @@ double _asDouble(Object? value) {
 
 String _quantityText(num value) {
   if (value == value.roundToDouble()) return value.toInt().toString();
-  return value.toStringAsFixed(2).replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'[.]$'), '');
+  return value
+      .toStringAsFixed(2)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'[.]$'), '');
 }
 
 String _preciseQuantityText(num value) {
@@ -262,7 +262,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
       final results = await Future.wait([
         _supabase
             .from('ingredients')
-            .select('id, name, unit, purchase_price, purchase_quantity, unit_cost')
+            .select(
+              'id, name, unit, purchase_price, purchase_quantity, unit_cost',
+            )
             .order('name', ascending: true),
         _supabase
             .from('products')
@@ -311,7 +313,7 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -440,14 +442,11 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildCostingTab(),
-                    _buildIngredientsTab(),
-                  ],
-                ),
+          ? _buildError()
+          : TabBarView(
+              controller: _tabController,
+              children: [_buildCostingTab(), _buildIngredientsTab()],
+            ),
     );
   }
 
@@ -529,7 +528,10 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                 color: AppColors.secondary.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.inventory_2_outlined, color: AppColors.secondary),
+              child: const Icon(
+                Icons.inventory_2_outlined,
+                color: AppColors.secondary,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -731,7 +733,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
               children: [
                 Expanded(
                   child: Text(
-                    variantName == null ? productName : '$productName · $variantName',
+                    variantName == null
+                        ? productName
+                        : '$productName · $variantName',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -740,9 +744,14 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
-                    color: _marginColor(_selectedMargin).withValues(alpha: 0.12),
+                    color: _marginColor(
+                      _selectedMargin,
+                    ).withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -780,7 +789,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
             _MetricBox(
               label: 'Ganancia Neta por Unidad',
               value: Formatters.currency(_selectedProfit),
-              color: _selectedProfit >= 0 ? Colors.green.shade700 : Colors.red.shade700,
+              color: _selectedProfit >= 0
+                  ? Colors.green.shade700
+                  : Colors.red.shade700,
               large: true,
             ),
           ],
@@ -847,8 +858,12 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: AppColors.secondary),
-                onPressed: _selectedProduct == null ? null : _applySuggestedPrice,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.secondary,
+                ),
+                onPressed: _selectedProduct == null
+                    ? null
+                    : _applySuggestedPrice,
                 icon: const Icon(Icons.price_change),
                 label: const Text('Aplicar este precio al menú'),
               ),
@@ -894,7 +909,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                 final ingredient = _ingredientForRecipe(recipe);
                 if (ingredient == null) return const SizedBox.shrink();
                 final partial = _recipeCost(recipe);
-                final percentage = _selectedCost <= 0 ? 0.0 : partial / _selectedCost * 100;
+                final percentage = _selectedCost <= 0
+                    ? 0.0
+                    : partial / _selectedCost * 100;
                 final unit = ingredient['unit']?.toString() ?? 'unidad';
                 final quantity = _asDouble(recipe['quantity']);
                 return ListTile(
@@ -918,7 +935,10 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                       IconButton(
                         tooltip: 'Quitar de la receta',
                         onPressed: () => _deleteRecipeItem(recipe),
-                        icon: Icon(Icons.remove_circle_outline, color: Colors.red.shade700),
+                        icon: Icon(
+                          Icons.remove_circle_outline,
+                          color: Colors.red.shade700,
+                        ),
                       ),
                     ],
                   ),
@@ -928,7 +948,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                onPressed: _selectedProduct == null ? null : _showAddRecipeIngredient,
+                onPressed: _selectedProduct == null
+                    ? null
+                    : _showAddRecipeIngredient,
                 icon: const Icon(Icons.add),
                 label: const Text('+ Agregar Ingrediente a la Receta'),
               ),
@@ -955,7 +977,11 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
         padding: const EdgeInsets.all(28),
         child: Column(
           children: [
-            const Icon(Icons.inventory_2_outlined, size: 42, color: Colors.black38),
+            const Icon(
+              Icons.inventory_2_outlined,
+              size: 42,
+              color: Colors.black38,
+            ),
             const SizedBox(height: 12),
             Text(
               title,
@@ -984,13 +1010,17 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
 
     await _loadData(showLoading: false);
     if (!mounted) return;
-    _showMessage(editing ? 'Insumo actualizado.' : 'Insumo creado.');
+    _showMessage(
+      editing ? 'Insumo actualizado.' : 'Insumo creado.',
+      type: AppMessageType.success,
+    );
   }
 
   Future<void> _deleteIngredient(Map<String, dynamic> ingredient) async {
     final confirmed = await _confirm(
       title: 'Eliminar insumo',
-      message: '¿Eliminar "${ingredient['name']}"? También podría afectar las recetas donde se utiliza.',
+      message:
+          '¿Eliminar "${ingredient['name']}"? También podría afectar las recetas donde se utiliza.',
       confirmLabel: 'Eliminar',
     );
     if (confirmed != true) return;
@@ -998,9 +1028,12 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
     try {
       await _supabase.from('ingredients').delete().eq('id', ingredient['id']);
       await _loadData(showLoading: false);
-      _showMessage('Insumo eliminado.');
+      _showMessage('Insumo eliminado.', type: AppMessageType.success);
     } catch (e) {
-      _showMessage('No se pudo eliminar el insumo: $e');
+      _showMessage(
+        'No se pudo eliminar el insumo: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -1036,7 +1069,10 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
 
     await _loadData(showLoading: false);
     if (!mounted) return;
-    _showMessage('Ingrediente agregado a la receta.');
+    _showMessage(
+      'Ingrediente agregado a la receta.',
+      type: AppMessageType.success,
+    );
   }
 
   Future<void> _deleteRecipeItem(Map<String, dynamic> recipe) async {
@@ -1051,9 +1087,15 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
     try {
       await _supabase.from('product_recipes').delete().eq('id', recipe['id']);
       await _loadData(showLoading: false);
-      _showMessage('Ingrediente quitado de la receta.');
+      _showMessage(
+        'Ingrediente quitado de la receta.',
+        type: AppMessageType.success,
+      );
     } catch (e) {
-      _showMessage('No se pudo quitar el ingrediente: $e');
+      _showMessage(
+        'No se pudo quitar el ingrediente: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -1064,7 +1106,8 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
     final price = (_suggestedPrice * 100).round() / 100;
     final confirmed = await _confirm(
       title: 'Aplicar precio sugerido',
-      message: 'Se actualizará el precio de "${product['name']}'
+      message:
+          'Se actualizará el precio de "${product['name']}'
           '${variant == null ? '' : ' · ${variant['name']}'}" a '
           '${Formatters.currency(price)} con un margen objetivo de '
           '${_desiredMargin.round()}%.',
@@ -1085,9 +1128,15 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
             .eq('id', variant['id']);
       }
       await _loadData(showLoading: false);
-      _showMessage('Precio actualizado en el menú.');
+      _showMessage(
+        'Precio actualizado en el menú.',
+        type: AppMessageType.success,
+      );
     } catch (e) {
-      _showMessage('No se pudo actualizar el precio: $e');
+      _showMessage(
+        'No se pudo actualizar el precio: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -1126,12 +1175,14 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
       );
 
       double costFor(int? customizationId) {
-        return _costOf(productRecipes.where((recipe) {
-          final value = recipe['customization_id'];
-          return customizationId == null
-              ? value == null
-              : _asInt(value) == customizationId;
-        }));
+        return _costOf(
+          productRecipes.where((recipe) {
+            final value = recipe['customization_id'];
+            return customizationId == null
+                ? value == null
+                : _asInt(value) == customizationId;
+          }),
+        );
       }
 
       bool hasRecipeFor(int? customizationId) {
@@ -1226,7 +1277,10 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                                   Navigator.pop(sheetContext);
                                   _exportProfitabilityExcel(rows);
                                 },
-                          icon: const Icon(Icons.table_view, color: Colors.teal),
+                          icon: const Icon(
+                            Icons.table_view,
+                            color: Colors.teal,
+                          ),
                           label: const Text('Excel .xlsx'),
                         ),
                       ),
@@ -1239,7 +1293,9 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                       ? const Center(
                           child: Padding(
                             padding: EdgeInsets.all(24),
-                            child: Text('Todavía no hay platillos con receta costeada.'),
+                            child: Text(
+                              'Todavía no hay platillos con receta costeada.',
+                            ),
                           ),
                         )
                       : ListView.builder(
@@ -1248,8 +1304,13 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
                             final row = rows[index];
                             return ListTile(
                               leading: CircleAvatar(
-                                backgroundColor: _marginColor(row.margin).withValues(alpha: 0.12),
-                                child: Icon(Icons.trending_up, color: _marginColor(row.margin)),
+                                backgroundColor: _marginColor(
+                                  row.margin,
+                                ).withValues(alpha: 0.12),
+                                child: Icon(
+                                  Icons.trending_up,
+                                  color: _marginColor(row.margin),
+                                ),
                               ),
                               title: Text(row.productName),
                               subtitle: Text(
@@ -1293,10 +1354,16 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
       final uri = Uri.parse(
         'https://wa.me/?text=${Uri.encodeComponent(buffer.toString())}',
       );
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
       if (!launched) throw Exception('No se pudo abrir WhatsApp.');
     } catch (e) {
-      _showMessage('No se pudo compartir el resumen: $e');
+      _showMessage(
+        'No se pudo compartir el resumen: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -1346,7 +1413,13 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
         CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
         CellIndex.indexByColumnRow(columnIndex: 4, rowIndex: 0),
       );
-      final headers = ['Platillo', 'Variante', 'Costo Q', 'Precio Venta Q', 'Margen'];
+      final headers = [
+        'Platillo',
+        'Variante',
+        'Costo Q',
+        'Precio Venta Q',
+        'Margen',
+      ];
       for (var column = 0; column < headers.length; column++) {
         write(2, column, TextCellValue(headers[column]), headerStyle);
         sheet.setColumnWidth(column, [30.0, 22.0, 16.0, 18.0, 14.0][column]);
@@ -1356,20 +1429,30 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
         final row = rows[index];
         final background = index.isEven ? '#FFFFFF' : '#FAF6F1';
         CellStyle style({NumFormat? format, bool bold = false}) => CellStyle(
-              backgroundColorHex: ExcelColor.fromHexString(background),
-              fontColorHex: ExcelColor.fromHexString('#4B2618'),
-              bold: bold,
-              leftBorder: border,
-              rightBorder: border,
-              topBorder: border,
-              bottomBorder: border,
-              numberFormat: format ?? NumFormat.standard_0,
-            );
+          backgroundColorHex: ExcelColor.fromHexString(background),
+          fontColorHex: ExcelColor.fromHexString('#4B2618'),
+          bold: bold,
+          leftBorder: border,
+          rightBorder: border,
+          topBorder: border,
+          bottomBorder: border,
+          numberFormat: format ?? NumFormat.standard_0,
+        );
         final excelRow = index + 3;
         write(excelRow, 0, TextCellValue(row.productName), style());
         write(excelRow, 1, TextCellValue(row.variantName ?? 'Base'), style());
-        write(excelRow, 2, DoubleCellValue(row.cost), style(format: moneyFormat));
-        write(excelRow, 3, DoubleCellValue(row.price), style(format: moneyFormat));
+        write(
+          excelRow,
+          2,
+          DoubleCellValue(row.cost),
+          style(format: moneyFormat),
+        );
+        write(
+          excelRow,
+          3,
+          DoubleCellValue(row.price),
+          style(format: moneyFormat),
+        );
         write(
           excelRow,
           4,
@@ -1381,7 +1464,8 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
       final encoded = excel.encode();
       if (encoded == null) throw Exception('No se pudo codificar el Excel.');
       final now = DateTime.now();
-      final date = '${now.year}${now.month.toString().padLeft(2, '0')}'
+      final date =
+          '${now.year}${now.month.toString().padLeft(2, '0')}'
           '${now.day.toString().padLeft(2, '0')}';
       final file = await createShareExcelFile(
         bytes: Uint8List.fromList(encoded),
@@ -1397,15 +1481,19 @@ class _RecipeCostingScreenState extends State<RecipeCostingScreen>
         ),
       );
     } catch (e) {
-      _showMessage('No se pudo exportar el resumen: $e');
+      _showMessage(
+        'No se pudo exportar el resumen: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
-  void _showMessage(String message) {
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    AppNotifications.show(context, message, type: type);
   }
 }
 
@@ -1493,8 +1581,10 @@ class _AddRecipeIngredientDialogState
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo agregar el ingrediente: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo agregar el ingrediente: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -1504,8 +1594,9 @@ class _AddRecipeIngredientDialogState
     final selected = _selectedIngredient;
     final ingredientUnit = _ingredientUnit;
     final compatibleUnits = UnitConverter.compatibleUnits(ingredientUnit);
-    final preview =
-        selected == null ? 0.0 : _convertedQty * widget.unitCostBuilder(selected);
+    final preview = selected == null
+        ? 0.0
+        : _convertedQty * widget.unitCostBuilder(selected);
     return AlertDialog(
       title: const Text('Agregar Ingrediente a la Receta'),
       content: Form(
@@ -1549,8 +1640,9 @@ class _AddRecipeIngredientDialogState
                   child: TextFormField(
                     controller: _quantityController,
                     autofocus: true,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'Cantidad exacta',
                       border: OutlineInputBorder(),
@@ -1643,8 +1735,7 @@ class _IngredientFormDialog extends StatefulWidget {
   final Map<String, dynamic>? ingredient;
 
   @override
-  State<_IngredientFormDialog> createState() =>
-      _IngredientFormDialogState();
+  State<_IngredientFormDialog> createState() => _IngredientFormDialogState();
 }
 
 class _IngredientFormDialogState extends State<_IngredientFormDialog> {
@@ -1719,8 +1810,10 @@ class _IngredientFormDialogState extends State<_IngredientFormDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo guardar el insumo: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo guardar el insumo: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -1775,8 +1868,9 @@ class _IngredientFormDialogState extends State<_IngredientFormDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _priceController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Precio de compra (Q)',
                   hintText: '28.00',
@@ -1784,8 +1878,9 @@ class _IngredientFormDialogState extends State<_IngredientFormDialog> {
                 ),
                 onChanged: (_) => setState(() {}),
                 validator: (value) {
-                  final parsed =
-                      double.tryParse((value ?? '').replaceAll(',', '.'));
+                  final parsed = double.tryParse(
+                    (value ?? '').replaceAll(',', '.'),
+                  );
                   return parsed == null || parsed < 0
                       ? 'Ingresa un precio válido'
                       : null;
@@ -1794,8 +1889,9 @@ class _IngredientFormDialogState extends State<_IngredientFormDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _quantityController,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Cantidad que trae la compra',
                   hintText: '454 para gramos o 1 por unidad',
@@ -1803,8 +1899,9 @@ class _IngredientFormDialogState extends State<_IngredientFormDialog> {
                 ),
                 onChanged: (_) => setState(() {}),
                 validator: (value) {
-                  final parsed =
-                      double.tryParse((value ?? '').replaceAll(',', '.'));
+                  final parsed = double.tryParse(
+                    (value ?? '').replaceAll(',', '.'),
+                  );
                   return parsed == null || parsed <= 0
                       ? 'Debe ser mayor que cero'
                       : null;
@@ -1926,6 +2023,7 @@ class _ProfitabilityRow {
   final double price;
   final double margin;
 
-  String get displayName =>
-      variantName == null ? '$productName (Base)' : '$productName · $variantName';
+  String get displayName => variantName == null
+      ? '$productName (Base)'
+      : '$productName · $variantName';
 }

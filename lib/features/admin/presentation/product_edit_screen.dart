@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../menu/domain/product.dart';
 import '../../menu/presentation/widgets/product_image_viewer.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/image_focus_helper.dart';
 import '../../../core/widgets/image_focus_dialog.dart';
 
@@ -46,9 +47,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.product?.name ?? '');
-    _descController = TextEditingController(text: widget.product?.description ?? '');
+    _descController = TextEditingController(
+      text: widget.product?.description ?? '',
+    );
     _priceController = TextEditingController(
-      text: widget.product != null ? widget.product!.price.toStringAsFixed(2) : '',
+      text: widget.product != null
+          ? widget.product!.price.toStringAsFixed(2)
+          : '',
     );
     _category = widget.product?.category ?? 'Comidas';
     _isAvailable = widget.product?.isAvailable ?? true;
@@ -101,8 +106,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       final extension = picked.path.split('.').last.toLowerCase();
       final safeExtension =
           const {'jpg', 'jpeg', 'png', 'webp'}.contains(extension)
-              ? extension
-              : 'jpg';
+          ? extension
+          : 'jpg';
       final fileName =
           '${DateTime.now().millisecondsSinceEpoch}.$safeExtension';
 
@@ -110,7 +115,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       publicUrl = _supabase.storage.from('menu-images').getPublicUrl(fileName);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al subir imagen: $e')));
+        AppNotifications.show(
+          context,
+          'Error al subir la imagen: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isUploading = false);
@@ -124,8 +133,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     await _adjustImageFocus(publicUrl);
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Foto lista y vinculada ✓')),
+      AppNotifications.show(
+        context,
+        'Foto lista y vinculada ✓',
+        type: AppMessageType.success,
       );
     }
   }
@@ -142,8 +153,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             .eq('id', currentProductId!);
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('No se pudo guardar la foto en el producto: $e')),
+          AppNotifications.show(
+            context,
+            'No se pudo guardar la foto en el producto: ${AppNotifications.translateToSpanish(e)}',
+            type: AppMessageType.error,
           );
         }
       }
@@ -170,8 +183,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     await _saveImageUrl(applyImageFocus(baseUrl, alignment));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enfoque de la foto guardado ✓')),
+      AppNotifications.show(
+        context,
+        'Enfoque de la foto guardado ✓',
+        type: AppMessageType.success,
       );
     }
   }
@@ -210,8 +225,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       publicUrl = _supabase.storage.from('menu-images').getPublicUrl(fileName);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al subir la foto de la opción: $e')),
+        AppNotifications.show(
+          context,
+          'Error al subir la foto de la opción: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     } finally {
@@ -229,8 +246,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     );
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Foto de la opción lista ✓')),
+      AppNotifications.show(
+        context,
+        'Foto de la opción lista ✓',
+        type: AppMessageType.success,
       );
     }
   }
@@ -245,10 +264,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       await _loadCustomizations();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('No se pudo guardar la foto de la opción: $e'),
-          ),
+        AppNotifications.show(
+          context,
+          'No se pudo guardar la foto de la opción: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -297,8 +316,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     final price = double.tryParse(_priceController.text.trim());
 
     if (name.isEmpty || price == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa un nombre y precio válidos.')),
+      AppNotifications.show(
+        context,
+        'Ingresa un nombre y precio válidos.',
+        type: AppMessageType.warning,
       );
       return;
     }
@@ -307,31 +328,40 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       if (isEditing && currentProductId != null) {
         // Actualizar producto existente
-        await _supabase.from('products').update({
-          'name': name,
-          'description': _descController.text.trim(),
-          'price': price,
-          'category': _category,
-          'is_available': _isAvailable,
-          if (_imageUrl != null) 'image_url': _imageUrl,
-        }).eq('id', currentProductId!);
+        await _supabase
+            .from('products')
+            .update({
+              'name': name,
+              'description': _descController.text.trim(),
+              'price': price,
+              'category': _category,
+              'is_available': _isAvailable,
+              if (_imageUrl != null) 'image_url': _imageUrl,
+            })
+            .eq('id', currentProductId!);
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Producto actualizado exitosamente.')),
+          AppNotifications.show(
+            context,
+            'Producto actualizado exitosamente.',
+            type: AppMessageType.success,
           );
           Navigator.pop(context, true);
         }
       } else {
         // Insertar producto nuevo
-        final res = await _supabase.from('products').insert({
-          'name': name,
-          'description': _descController.text.trim(),
-          'price': price,
-          'category': _category,
-          'is_available': _isAvailable,
-          'image_url': _imageUrl,
-        }).select('id').single();
+        final res = await _supabase
+            .from('products')
+            .insert({
+              'name': name,
+              'description': _descController.text.trim(),
+              'price': price,
+              'category': _category,
+              'is_available': _isAvailable,
+              'image_url': _imageUrl,
+            })
+            .select('id')
+            .single();
 
         final newId = res['id'] as int;
         setState(() {
@@ -339,14 +369,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         });
 
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('¡Producto creado! Ahora puedes agregarle ingredientes y extras.')),
+          AppNotifications.show(
+            context,
+            '¡Producto creado! Ahora puedes agregarle ingredientes y extras.',
+            type: AppMessageType.success,
           );
         }
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        AppNotifications.show(
+          context,
+          'No se pudo guardar el producto: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -361,13 +397,21 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('¿Eliminar producto?'),
-        content: Text('¿Seguro que deseas eliminar permanentemente "${_nameController.text}"? Esta acción no se puede deshacer.'),
+        content: Text(
+          '¿Seguro que deseas eliminar permanentemente "${_nameController.text}"? Esta acción no se puede deshacer.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar', style: TextStyle(color: Colors.white)),
+            child: const Text(
+              'Eliminar',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -379,21 +423,31 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       await _supabase.from('products').delete().eq('id', currentProductId!);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Producto eliminado del menú.')),
+        AppNotifications.show(
+          context,
+          'Producto eliminado del menú.',
+          type: AppMessageType.success,
         );
         Navigator.pop(context, true);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error al eliminar: $e')));
+        AppNotifications.show(
+          context,
+          'Error al eliminar el producto: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
   }
 
-  Future<void> _addCustomization({required String name, required String type, double price = 0.0}) async {
+  Future<void> _addCustomization({
+    required String name,
+    required String type,
+    double price = 0.0,
+  }) async {
     if (currentProductId == null || name.trim().isEmpty) return;
     await _supabase.from('product_customizations').insert({
       'product_id': currentProductId,
@@ -419,22 +473,26 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     if (result == null || !mounted) return;
 
     try {
-      await _supabase.from('product_customizations').update({
-        'name': result['name'],
-        'price': result['price'],
-      }).eq('id', variant['id']);
+      await _supabase
+          .from('product_customizations')
+          .update({'name': result['name'], 'price': result['price']})
+          .eq('id', variant['id']);
 
       await _loadCustomizations();
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Variante actualizada ✓')),
+        AppNotifications.show(
+          context,
+          'Variante actualizada ✓',
+          type: AppMessageType.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo actualizar la variante: $e')),
+        AppNotifications.show(
+          context,
+          'No se pudo actualizar la variante: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -448,11 +506,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     return GestureDetector(
       onTap: hasImage
-          ? () => showProductImageViewer(
-                context,
-                imageUrl: imageUrl,
-                title: name,
-              )
+          ? () =>
+                showProductImageViewer(context, imageUrl: imageUrl, title: name)
           : () => _pickAndUploadVariantImage(variant),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
@@ -485,9 +540,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final removables = _customizations.where((c) => c['type'] == 'removable').toList();
+    final removables = _customizations
+        .where((c) => c['type'] == 'removable')
+        .toList();
     final extras = _customizations.where((c) => c['type'] == 'extra').toList();
-    final variants = _customizations.where((c) => c['type'] == 'variant').toList();
+    final variants = _customizations
+        .where((c) => c['type'] == 'variant')
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -541,7 +600,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                                       color: Colors.black45,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: const Icon(Icons.zoom_in, size: 16, color: Colors.white),
+                                    child: const Icon(
+                                      Icons.zoom_in,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -554,9 +617,16 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                             child: const Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.add_a_photo, size: 40, color: Colors.grey),
+                                Icon(
+                                  Icons.add_a_photo,
+                                  size: 40,
+                                  color: Colors.grey,
+                                ),
                                 SizedBox(height: 6),
-                                Text('Toca para agregar foto', style: TextStyle(color: Colors.grey)),
+                                Text(
+                                  'Toca para agregar foto',
+                                  style: TextStyle(color: Colors.grey),
+                                ),
                               ],
                             ),
                           ),
@@ -575,7 +645,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                             onPressed: _isUploading
                                 ? null
                                 : () => _adjustImageFocus(_imageUrl!),
-                            icon: const Icon(Icons.center_focus_strong, size: 18),
+                            icon: const Icon(
+                              Icons.center_focus_strong,
+                              size: 18,
+                            ),
                             label: const Text(
                               'Ajustar enfoque',
                               style: TextStyle(fontSize: 12),
@@ -590,7 +663,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                           tooltip: 'Cambiar foto',
                           onPressed: _isUploading ? null : _pickAndUploadImage,
                           child: _isUploading
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
                               : const Icon(Icons.camera_alt),
                         ),
                       ],
@@ -604,13 +684,19 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             // 2. Interruptor de Disponibilidad (Agotado / Disponible)
             Card(
               color: _isAvailable ? Colors.green.shade50 : Colors.red.shade50,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: SwitchListTile(
                 title: Text(
-                  _isAvailable ? 'PRODUCTO DISPONIBLE' : 'PRODUCTO AGOTADO / DESACTIVADO',
+                  _isAvailable
+                      ? 'PRODUCTO DISPONIBLE'
+                      : 'PRODUCTO AGOTADO / DESACTIVADO',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
-                    color: _isAvailable ? Colors.green.shade800 : Colors.red.shade800,
+                    color: _isAvailable
+                        ? Colors.green.shade800
+                        : Colors.red.shade800,
                   ),
                 ),
                 subtitle: Text(
@@ -629,7 +715,10 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             // 3. Campos Principales
             TextField(
               controller: _nameController,
-              decoration: const InputDecoration(labelText: 'Nombre del Platillo / Bebida *', border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Nombre del Platillo / Bebida *',
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 12),
 
@@ -638,19 +727,37 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                 Expanded(
                   child: TextField(
                     controller: _priceController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(labelText: 'Precio (Q) *', prefixText: 'Q ', border: OutlineInputBorder()),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Precio (Q) *',
+                      prefixText: 'Q ',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: DropdownButtonFormField<String>(
                     initialValue: _category,
-                    decoration: const InputDecoration(labelText: 'Categoría', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Categoría',
+                      border: OutlineInputBorder(),
+                    ),
                     items: const [
-                      DropdownMenuItem(value: 'Comidas', child: Text('Comidas')),
-                      DropdownMenuItem(value: 'Bebidas', child: Text('Bebidas')),
-                      DropdownMenuItem(value: 'Postres', child: Text('Postres')),
+                      DropdownMenuItem(
+                        value: 'Comidas',
+                        child: Text('Comidas'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Bebidas',
+                        child: Text('Bebidas'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'Postres',
+                        child: Text('Postres'),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) setState(() => _category = val);
@@ -677,10 +784,17 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
               width: double.infinity,
               height: 46,
               child: ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.deepOrange, foregroundColor: Colors.white),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepOrange,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: _isSaving ? null : _saveProductData,
                 icon: const Icon(Icons.save),
-                label: Text(_isSaving ? 'Guardando...' : (isEditing ? 'Guardar Cambios' : 'Crear Producto')),
+                label: Text(
+                  _isSaving
+                      ? 'Guardando...'
+                      : (isEditing ? 'Guardar Cambios' : 'Crear Producto'),
+                ),
               ),
             ),
 
@@ -697,22 +811,35 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     flex: 2,
                     child: TextField(
                       controller: _variantNameController,
-                      decoration: const InputDecoration(hintText: 'Ej. De Carne'),
+                      decoration: const InputDecoration(
+                        hintText: 'Ej. De Carne',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _variantPriceController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: const InputDecoration(hintText: 'Precio Q'),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.add_circle, color: Colors.blue, size: 28),
+                    icon: const Icon(
+                      Icons.add_circle,
+                      color: Colors.blue,
+                      size: 28,
+                    ),
                     onPressed: () {
-                      final price = double.tryParse(_variantPriceController.text) ?? 0.0;
-                      _addCustomization(name: _variantNameController.text, type: 'variant', price: price);
+                      final price =
+                          double.tryParse(_variantPriceController.text) ?? 0.0;
+                      _addCustomization(
+                        name: _variantNameController.text,
+                        type: 'variant',
+                        price: price,
+                      );
                       _variantNameController.clear();
                       _variantPriceController.clear();
                     },
@@ -832,19 +959,31 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
               ),
               const SizedBox(height: 20),
 
-              const Text('1. Ingredientes que el cliente puede QUITAR:', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              const Text(
+                '1. Ingredientes que el cliente puede QUITAR:',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _removableController,
-                      decoration: const InputDecoration(hintText: 'Ej. Cebolla, Tomate'),
+                      decoration: const InputDecoration(
+                        hintText: 'Ej. Cebolla, Tomate',
+                      ),
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.add_circle, color: Colors.green, size: 28),
+                    icon: const Icon(
+                      Icons.add_circle,
+                      color: Colors.green,
+                      size: 28,
+                    ),
                     onPressed: () {
-                      _addCustomization(name: _removableController.text, type: 'removable');
+                      _addCustomization(
+                        name: _removableController.text,
+                        type: 'removable',
+                      );
                       _removableController.clear();
                     },
                   ),
@@ -852,21 +991,30 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
               ),
               Wrap(
                 spacing: 8,
-                children: removables.map((r) => Chip(
-                  label: Text(r['name']),
-                  onDeleted: () => _deleteCustomization(r['id']),
-                )).toList(),
+                children: removables
+                    .map(
+                      (r) => Chip(
+                        label: Text(r['name']),
+                        onDeleted: () => _deleteCustomization(r['id']),
+                      ),
+                    )
+                    .toList(),
               ),
               const SizedBox(height: 20),
 
-              const Text('2. Extras con COSTO ADICIONAL:', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              const Text(
+                '2. Extras con COSTO ADICIONAL:',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
               Row(
                 children: [
                   Expanded(
                     flex: 2,
                     child: TextField(
                       controller: _extraNameController,
-                      decoration: const InputDecoration(hintText: 'Ej. Queso extra'),
+                      decoration: const InputDecoration(
+                        hintText: 'Ej. Queso extra',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -878,10 +1026,19 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     ),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.add_circle, color: Colors.deepOrange, size: 28),
+                    icon: const Icon(
+                      Icons.add_circle,
+                      color: Colors.deepOrange,
+                      size: 28,
+                    ),
                     onPressed: () {
-                      final price = double.tryParse(_extraPriceController.text) ?? 0.0;
-                      _addCustomization(name: _extraNameController.text, type: 'extra', price: price);
+                      final price =
+                          double.tryParse(_extraPriceController.text) ?? 0.0;
+                      _addCustomization(
+                        name: _extraNameController.text,
+                        type: 'extra',
+                        price: price,
+                      );
                       _extraNameController.clear();
                       _extraPriceController.clear();
                     },
@@ -898,7 +1055,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     dense: true,
                     contentPadding: EdgeInsets.zero,
                     title: Text(ex['name']),
-                    subtitle: Text('+Q${(ex['price'] as num).toStringAsFixed(2)}'),
+                    subtitle: Text(
+                      '+Q${(ex['price'] as num).toStringAsFixed(2)}',
+                    ),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete, color: Colors.red),
                       onPressed: () => _deleteCustomization(ex['id']),
@@ -1005,10 +1164,7 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancelar'),
         ),
-        ElevatedButton(
-          onPressed: _submit,
-          child: const Text('Guardar'),
-        ),
+        ElevatedButton(onPressed: _submit, child: const Text('Guardar')),
       ],
     );
   }

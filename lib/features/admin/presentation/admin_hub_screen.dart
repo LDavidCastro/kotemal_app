@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/services/store_hours_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import 'analytics_screen.dart';
 import 'cash_closing_screen.dart';
 import 'expenses_screen.dart';
@@ -387,8 +388,10 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
     } catch (error) {
       if (mounted) {
         setState(() => _status = previousStatus);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo guardar el horario: $error')),
+        AppNotifications.show(
+          context,
+          'No se pudo guardar el horario: ${AppNotifications.translateToSpanish(error)}',
+          type: AppMessageType.error,
         );
       }
     } finally {
@@ -665,7 +668,8 @@ class _ReportPhonesAdminDialogState extends State<_ReportPhonesAdminDialog> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'No se pudieron guardar los números: $error';
+        _error =
+            'No se pudieron guardar los números: ${AppNotifications.translateToSpanish(error)}';
       });
     }
   }

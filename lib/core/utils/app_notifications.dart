@@ -79,6 +79,16 @@ abstract final class AppNotifications {
       return 'Los permisos de ubicación fueron denegados. Autorízalos para continuar.';
     }
 
+    if (normalized.contains('debe ser auto, open o closed')) {
+      return 'El modo debe ser automático, abierto o cerrado.';
+    }
+    if (normalized.contains('debe estar entre 0 y 23')) {
+      return 'La hora debe estar entre 0 y 23.';
+    }
+    if (normalized.contains('debe estar entre 0 y 59')) {
+      return 'Los minutos deben estar entre 0 y 59.';
+    }
+
     final cleaned = _cleanTechnicalPrefixes(original);
     if (cleaned.isEmpty) return _fallbackMessage;
 
@@ -98,6 +108,19 @@ abstract final class AppNotifications {
       ),
       '',
     );
+    message = message.replaceFirst(
+      RegExp(r'^Bad state:\s*', caseSensitive: false),
+      '',
+    );
+
+    final argumentPrefix = RegExp(
+      r'^Invalid argument(?:\(s\))?(?:\s*\([^)]*\))?:\s*',
+      caseSensitive: false,
+    );
+    if (argumentPrefix.hasMatch(message)) {
+      message = message.replaceFirst(argumentPrefix, '');
+      message = message.replaceFirst(RegExp(r':\s*[^:]*$'), '');
+    }
 
     final messageField = RegExp(
       r'(?:^|,\s*)message:\s*(.*?)(?=,\s*(?:statusCode|errorCode|code|details|hint)\s*:|$)',

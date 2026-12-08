@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/order_alert_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/alert_settings_sheet.dart';
 
@@ -82,8 +83,10 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
       _navigateToStatusTab(newStatus);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al actualizar estado: $e')),
+        AppNotifications.show(
+          context,
+          'Error al actualizar estado: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -103,18 +106,18 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
 
       if (!mounted) return;
       _navigateToStatusTab('entregado');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Global #$orderId cobrada y entregada '
-            '(${method == 'efectivo' ? 'Efectivo' : 'Transferencia'}).',
-          ),
-        ),
+      AppNotifications.show(
+        context,
+        'Global #$orderId cobrada y entregada '
+        '(${method == 'efectivo' ? 'Efectivo' : 'Transferencia'}).',
+        type: AppMessageType.success,
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al registrar el pago: $e')),
+        AppNotifications.show(
+          context,
+          'Error al registrar el pago: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -179,7 +182,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
     }
   }
 
-  // MenÃº de opciones de contacto: Llamada telefÃ³nica o WhatsApp
+  // Menú de opciones de contacto: Llamada telefónica o WhatsApp
   Future<void> _showContactOptions(String phone) async {
     final cleanPhone = phone.replaceAll(
       RegExp(r'\D'),
@@ -212,7 +215,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                   foregroundColor: Colors.white,
                   child: Icon(Icons.call),
                 ),
-                title: const Text('Llamar por TelÃ©fono'),
+                title: const Text('Llamar por Teléfono'),
                 onTap: () async {
                   Navigator.pop(ctx);
                   final uri = Uri.parse('tel:$cleanPhone');
@@ -230,7 +233,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
                 title: const Text('Escribir por WhatsApp'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  // Prefijo de Guatemala (+502) si tiene 8 dÃ­gitos
+                  // Prefijo de Guatemala (+502) si tiene 8 dígitos
                   final waNumber = cleanPhone.length == 8
                       ? '502$cleanPhone'
                       : cleanPhone;
@@ -420,7 +423,11 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
           body: snapshot.connectionState == ConnectionState.waiting
               ? const Center(child: CircularProgressIndicator())
               : snapshot.hasError
-              ? Center(child: Text('Error: ${snapshot.error}'))
+              ? Center(
+                  child: Text(
+                    'Error: ${AppNotifications.translateToSpanish(snapshot.error)}',
+                  ),
+                )
               : TabBarView(
                   controller: _tabController,
                   children: [
@@ -576,7 +583,7 @@ class _OrdersDashboardScreenState extends State<OrdersDashboardScreen>
         ? 'Efectivo'
         : paymentMethod == 'transferencia'
         ? 'Transferencia'
-        : 'Sin mÃ©todo';
+        : 'Sin método';
 
     final hasRoute = deliveryType == 'domicilio' && lat != null && lng != null;
     final modeLabel = deliveryType == 'local'
@@ -1035,18 +1042,18 @@ class _EstimatedReadyControlState extends State<_EstimatedReadyControl> {
 
       if (!mounted) return;
       setState(() => _estimatedReadyAt = newTime);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Hora estimada actualizada a ${Formatters.time12h(newTime)}',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      AppNotifications.show(
+        context,
+        'Hora estimada actualizada a ${Formatters.time12h(newTime)}',
+        type: AppMessageType.success,
+        duration: const Duration(seconds: 2),
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo actualizar la hora estimada: $e')),
+        AppNotifications.show(
+          context,
+          'No se pudo actualizar la hora estimada: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     } finally {
@@ -1198,7 +1205,7 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _itemsError = e.toString());
+      setState(() => _itemsError = AppNotifications.translateToSpanish(e));
     }
   }
 
@@ -1234,8 +1241,10 @@ class _OrderDetailsSheetState extends State<_OrderDetailsSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() => items[index] = item);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo actualizar el platillo: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo actualizar el platillo: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     } finally {
       if (mounted) setState(() => _savingItemIds.remove(itemId));

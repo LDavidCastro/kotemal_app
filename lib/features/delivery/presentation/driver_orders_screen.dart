@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/services/order_alert_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/alert_settings_sheet.dart';
 
@@ -84,8 +85,11 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
             date.month == now.month &&
             date.day == now.day;
       case 'Últimos 7 días':
-        final start = DateTime(now.year, now.month, now.day)
-            .subtract(const Duration(days: 7));
+        final start = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(const Duration(days: 7));
         return !date.isBefore(start);
       case 'Este mes':
         return date.year == now.year && date.month == now.month;
@@ -124,8 +128,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       if (id is! int) continue;
 
       final statusRaw = (order['status'] ?? '').toString().trim().toLowerCase();
-      final previousRaw =
-          (_lastKnownStatuses[id] ?? '').toString().trim().toLowerCase();
+      final previousRaw = (_lastKnownStatuses[id] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
       final driverId = order['delivery_driver_id'];
       final isMineOrUnassigned =
           driverId == null || driverId == currentDriverId;
@@ -163,9 +169,12 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         parsed.day == now.day;
   }
 
-  void _snack(String msg) {
+  void _showNotification(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    AppNotifications.show(context, message, type: type);
   }
 
   Future<void> _pushPosition(Position position) async {
@@ -177,10 +186,13 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         'REPARTIDOR GPS -> Lat: ${position.latitude}, '
         'Lng: ${position.longitude}, pedidos: $activeIds',
       );
-      await Supabase.instance.client.from('orders').update({
-        'driver_latitude': position.latitude,
-        'driver_longitude': position.longitude,
-      }).inFilter('id', activeIds);
+      await Supabase.instance.client
+          .from('orders')
+          .update({
+            'driver_latitude': position.latitude,
+            'driver_longitude': position.longitude,
+          })
+          .inFilter('id', activeIds);
     } catch (e) {
       debugPrint('Error enviando GPS a Supabase: $e');
     }
@@ -188,7 +200,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
 
   Future<bool> _ensureTrackingPermissions() async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      _snack('Activa el GPS del teléfono para compartir tu ubicación.');
+      _showNotification(
+        'Activa el GPS del teléfono para compartir tu ubicación.',
+        type: AppMessageType.warning,
+      );
       await Geolocator.openLocationSettings();
       return false;
     }
@@ -198,11 +213,17 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       perm = await Geolocator.requestPermission();
     }
     if (perm == LocationPermission.denied) {
-      _snack('Se necesita el permiso de ubicación para repartir.');
+      _showNotification(
+        'Se necesita el permiso de ubicación para repartir.',
+        type: AppMessageType.warning,
+      );
       return false;
     }
     if (perm == LocationPermission.deniedForever) {
-      _snack('Permiso de ubicación bloqueado. Actívalo en Ajustes de la app.');
+      _showNotification(
+        'Permiso de ubicación bloqueado. Actívalo en Ajustes de la app.',
+        type: AppMessageType.warning,
+      );
       await Geolocator.openAppSettings();
       return false;
     }
@@ -249,11 +270,15 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           distanceFilter: 5,
           intervalDuration: const Duration(seconds: 5),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
-            notificationText: "Transmitiendo ruta de entrega en tiempo real al cliente",
+            notificationText:
+                "Transmitiendo ruta de entrega en tiempo real al cliente",
             notificationTitle: "K'OTEMAL Reparto Activo",
             enableWakeLock: true,
             setOngoing: true,
-            notificationIcon: AndroidResource(name: 'ic_launcher', defType: 'mipmap'),
+            notificationIcon: AndroidResource(
+              name: 'ic_launcher',
+              defType: 'mipmap',
+            ),
           ),
         );
       } else {
@@ -263,11 +288,13 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         );
       }
 
-      _positionStream = Geolocator.getPositionStream(locationSettings: locationSettings)
-          .listen(
-        (position) => _pushPosition(position),
-        onError: (Object e) => debugPrint('Error en stream GPS: $e'),
-      );
+      _positionStream =
+          Geolocator.getPositionStream(
+            locationSettings: locationSettings,
+          ).listen(
+            (position) => _pushPosition(position),
+            onError: (Object e) => debugPrint('Error en stream GPS: $e'),
+          );
 
       // Envía una posición inmediata para que los clientes vean al repartidor ya.
       try {
@@ -277,11 +304,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
 
       if (mounted) {
         setState(() {});
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Compartiendo ubicación (funciona con pantalla apagada) ✓'),
-            backgroundColor: Colors.green,
-          ),
+        AppNotifications.show(
+          context,
+          'Compartiendo ubicación (funciona con pantalla apagada) ✓',
+          type: AppMessageType.success,
         );
       }
     } finally {
@@ -310,13 +336,20 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     if (driverId == null) return;
 
     try {
-      await _supabase.from('orders').update({
-        'delivery_driver_id': driverId,
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({'delivery_driver_id': driverId})
+          .eq('id', orderId);
 
-      _snack('Pedido apartado. Ya aparece en verde en tu lista.');
+      _showNotification(
+        'Pedido apartado. Ya aparece en verde en tu lista.',
+        type: AppMessageType.success,
+      );
     } catch (e) {
-      _snack('Error al tomar pedido: $e');
+      _showNotification(
+        'Error al tomar pedido: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -325,14 +358,17 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     if (driverId == null) return;
 
     try {
-      await _supabase.from('orders').update({
-        'delivery_driver_id': driverId,
-        'status': 'en camino',
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({'delivery_driver_id': driverId, 'status': 'en camino'})
+          .eq('id', orderId);
 
       await _startSharingLocation({..._activeOrderIds, orderId});
     } catch (e) {
-      _snack('Error al iniciar entrega: $e');
+      _showNotification(
+        'Error al iniciar entrega: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -352,7 +388,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Soltar Pedido', style: TextStyle(color: Colors.white)),
+            child: const Text(
+              'Soltar Pedido',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -361,22 +400,26 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     if (!mounted || confirm != true) return;
 
     try {
-      await _supabase.from('orders').update({
-        'delivery_driver_id': null,
-        'status': 'listo',
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({'delivery_driver_id': null, 'status': 'listo'})
+          .eq('id', orderId);
 
       _removeActiveOrder(orderId);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pedido devuelto a la lista general.')),
+        AppNotifications.show(
+          context,
+          'Pedido devuelto a la lista general.',
+          type: AppMessageType.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al soltar pedido: $e')),
+        AppNotifications.show(
+          context,
+          'Error al soltar pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -392,7 +435,11 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           .maybeSingle();
       paymentStatus = order?['payment_status'] as String?;
     } catch (e) {
-      _snack('Error al consultar el pago del pedido: $e');
+      _showNotification(
+        'Error al consultar el pago del pedido: '
+        '${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
       return false;
     }
 
@@ -404,7 +451,9 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Confirmar Entrega'),
-          content: const Text('¿Confirmas que ya entregaste este pedido al cliente?'),
+          content: const Text(
+            '¿Confirmas que ya entregaste este pedido al cliente?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -413,7 +462,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Sí, Entregado', style: TextStyle(color: Colors.white)),
+              child: const Text(
+                'Sí, Entregado',
+                style: TextStyle(color: Colors.white),
+              ),
             ),
           ],
         ),
@@ -422,16 +474,23 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       if (!mounted || confirm != true) return false;
 
       try {
-        await _supabase.from('orders').update({
-          'status': 'entregado',
-        }).eq('id', orderId);
+        await _supabase
+            .from('orders')
+            .update({'status': 'entregado'})
+            .eq('id', orderId);
 
         _removeActiveOrder(orderId);
 
-        _snack('¡Pedido marcado como entregado!');
+        _showNotification(
+          '¡Pedido marcado como entregado!',
+          type: AppMessageType.success,
+        );
         return true;
       } catch (e) {
-        _snack('Error al completar pedido: $e');
+        _showNotification(
+          'Error al completar pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
         return false;
       }
     }
@@ -480,22 +539,29 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     if (!mounted || selectedMethod == null) return false;
 
     try {
-      await _supabase.from('orders').update({
-        'status': 'entregado',
-        'payment_status': 'pagado',
-        'payment_method': selectedMethod,
-        'paid_at': DateTime.now().toUtc().toIso8601String(),
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({
+            'status': 'entregado',
+            'payment_status': 'pagado',
+            'payment_method': selectedMethod,
+            'paid_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', orderId);
 
       _removeActiveOrder(orderId);
 
-      _snack(
+      _showNotification(
         '¡Pedido entregado y cobrado en '
         '${selectedMethod == 'efectivo' ? 'efectivo' : 'transferencia'}!',
+        type: AppMessageType.success,
       );
       return true;
     } catch (e) {
-      _snack('Error al completar pedido: $e');
+      _showNotification(
+        'Error al completar pedido: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
       return false;
     }
   }
@@ -525,22 +591,26 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
 
     final driverId = _supabase.auth.currentUser?.id;
     try {
-      await _supabase.from('orders').update({
-        'delivery_driver_id': driverId,
-        'status': 'en camino',
-      }).eq('id', orderId);
+      await _supabase
+          .from('orders')
+          .update({'delivery_driver_id': driverId, 'status': 'en camino'})
+          .eq('id', orderId);
 
       await _startSharingLocation({..._activeOrderIds, orderId});
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('El pedido vuelve a estar en camino.')),
+        AppNotifications.show(
+          context,
+          'El pedido vuelve a estar en camino.',
+          type: AppMessageType.success,
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al reactivar pedido: $e')),
+        AppNotifications.show(
+          context,
+          'Error al reactivar pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       }
     }
@@ -571,7 +641,10 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
             children: [
               Text(
                 'Contactar a $customerName ($phone)',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -599,8 +672,9 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   // Prefijo de Guatemala (+502) si tiene 8 dígitos
-                  final waNumber =
-                      cleanPhone.length == 8 ? '502$cleanPhone' : cleanPhone;
+                  final waNumber = cleanPhone.length == 8
+                      ? '502$cleanPhone'
+                      : cleanPhone;
                   final uri = Uri.parse(
                     'https://wa.me/$waNumber?text=Hola%20${Uri.encodeComponent(customerName)},%20soy%20tu%20repartidor%20de%20K\'OTEMAL,%20voy%20en%20camino%20con%20tu%20pedido.',
                   );
@@ -639,9 +713,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                   tooltip: soundEnabled
                       ? 'Silenciar alertas'
                       : 'Activar alertas',
-                  icon: Icon(
-                    soundEnabled ? Icons.volume_up : Icons.volume_off,
-                  ),
+                  icon: Icon(soundEnabled ? Icons.volume_up : Icons.volume_off),
                   onPressed: () => OrderAlertService.instance.toggleSound(),
                 );
               },
@@ -689,7 +761,8 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
             };
             if (snapshot.hasData) {
               if (myActiveIds.isNotEmpty) {
-                final needsSync = _positionStream == null ||
+                final needsSync =
+                    _positionStream == null ||
                     !setEquals(_activeOrderIds, myActiveIds);
                 if (needsSync && !_isStarting) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -713,36 +786,44 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
               'listo',
               'en camino',
             };
-            final pendingOrders = domicilioOrders.where((o) {
-              final st = o['status'];
-              final assignedId = o['delivery_driver_id'];
-              if (!activeStatuses.contains(st)) return false;
-              if (_isAdmin) return true;
-              return assignedId == null || assignedId == currentDriverId;
-            }).toList()
-              ..sort((a, b) {
-                final aActive = a['status'] == 'en camino' ||
-                    a['delivery_driver_id'] != null;
-                final bActive = b['status'] == 'en camino' ||
-                    b['delivery_driver_id'] != null;
-                if (aActive && !bActive) return -1;
-                if (!aActive && bActive) return 1;
-                return (b['id'] as int).compareTo(a['id'] as int);
-              });
+            final pendingOrders =
+                domicilioOrders.where((o) {
+                  final st = o['status'];
+                  final assignedId = o['delivery_driver_id'];
+                  if (!activeStatuses.contains(st)) return false;
+                  if (_isAdmin) return true;
+                  return assignedId == null || assignedId == currentDriverId;
+                }).toList()..sort((a, b) {
+                  final aActive =
+                      a['status'] == 'en camino' ||
+                      a['delivery_driver_id'] != null;
+                  final bActive =
+                      b['status'] == 'en camino' ||
+                      b['delivery_driver_id'] != null;
+                  if (aActive && !bActive) return -1;
+                  if (!aActive && bActive) return 1;
+                  return (b['id'] as int).compareTo(a['id'] as int);
+                });
 
-            final todayDelivered = domicilioOrders.where((o) {
-              return o['status'] == 'entregado' && _isToday(o);
-            }).where((o) {
-              if (_isAdmin) return true;
-              return o['delivery_driver_id'] == currentDriverId;
-            }).toList();
+            final todayDelivered = domicilioOrders
+                .where((o) {
+                  return o['status'] == 'entregado' && _isToday(o);
+                })
+                .where((o) {
+                  if (_isAdmin) return true;
+                  return o['delivery_driver_id'] == currentDriverId;
+                })
+                .toList();
 
-            final historyOrders = domicilioOrders.where((o) {
-              return o['status'] == 'entregado';
-            }).where((o) {
-              if (_isAdmin) return true;
-              return o['delivery_driver_id'] == currentDriverId;
-            }).toList();
+            final historyOrders = domicilioOrders
+                .where((o) {
+                  return o['status'] == 'entregado';
+                })
+                .where((o) {
+                  if (_isAdmin) return true;
+                  return o['delivery_driver_id'] == currentDriverId;
+                })
+                .toList();
 
             _detectReadyForPickupAlerts(domicilioOrders, currentDriverId);
 
@@ -760,8 +841,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                   isDeliveredView: true,
                   showDeliveryDate: true,
                 ),
-                if (_isAdmin)
-                  _buildHistoryTab(historyOrders, currentDriverId),
+                if (_isAdmin) _buildHistoryTab(historyOrders, currentDriverId),
               ],
             );
           },
@@ -876,8 +956,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                   label: Text(filter),
                   selected: _historyFilter == filter,
                   showCheckmark: false,
-                  onSelected: (_) =>
-                      setState(() => _historyFilter = filter),
+                  onSelected: (_) => setState(() => _historyFilter = filter),
                   selectedColor: AppColors.secondary,
                   backgroundColor: const Color(0xFFFAF6F1),
                   side: BorderSide(
@@ -991,15 +1070,13 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     bool alignEnd = false,
   }) {
     return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
-            color: Color(0xFF8C6D62),
-          ),
+          style: const TextStyle(fontSize: 11, color: Color(0xFF8C6D62)),
         ),
         const SizedBox(height: 2),
         Text(
@@ -1045,8 +1122,9 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       final status = _normalizeStatus(ord['status']);
       final phone = (ord['customer_phone'] ?? 'Sin número').toString();
       final rawCustomerName = (ord['customer_name'] ?? '').toString().trim();
-      final customerName =
-          rawCustomerName.isEmpty ? 'Sin nombre' : rawCustomerName;
+      final customerName = rawCustomerName.isEmpty
+          ? 'Sin nombre'
+          : rawCustomerName;
       final notes = (ord['delivery_notes'] ?? 'Sin referencias').toString();
       final trimmedNotes = notes.trim();
       final hasNotes =
@@ -1067,8 +1145,8 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       final paymentLabel = paymentMethod == 'efectivo'
           ? 'Pagado (Efectivo)'
           : paymentMethod == 'transferencia'
-              ? 'Pagado (Transferencia)'
-              : 'Pagado';
+          ? 'Pagado (Transferencia)'
+          : 'Pagado';
 
       final statusColor = switch (status) {
         'pendiente' => Colors.orange.shade800,
@@ -1094,18 +1172,18 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       final availabilityColor = !hasDriver
           ? AppColors.secondary
           : isMyOrder
-              ? Colors.green.shade700
-              : Colors.grey.shade700;
+          ? Colors.green.shade700
+          : Colors.grey.shade700;
       final availabilityIcon = !hasDriver
           ? Icons.inventory_2_outlined
           : isMyOrder
-              ? Icons.check_circle
-              : Icons.person_outline;
+          ? Icons.check_circle
+          : Icons.person_outline;
       final availabilityLabel = !hasDriver
           ? 'DISPONIBLE'
           : isMyOrder
-              ? 'SELECCIONADO / EN CAMINO'
-              : 'Asignado a repartidor';
+          ? 'SELECCIONADO / EN CAMINO'
+          : 'Asignado a repartidor';
       final cardBorderColor = !isDeliveredView && !hasDriver
           ? AppColors.secondary.withValues(alpha: 0.45)
           : const Color(0xFFE2D8CE);
@@ -1282,11 +1360,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                 color: isPaid ? Colors.green.shade700 : Colors.orange.shade800,
               ),
               const SizedBox(height: 10),
-              const Divider(
-                height: 1,
-                thickness: 1,
-                color: Color(0xFFE6DDD4),
-              ),
+              const Divider(height: 1, thickness: 1, color: Color(0xFFE6DDD4)),
               const SizedBox(height: 10),
               if (!isDeliveredView) ...[
                 Row(
@@ -1384,8 +1458,9 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                           ),
                           onPressed: status == 'listo'
                               ? () => _startDelivery(orderId)
-                              : () => _snack(
+                              : () => _showNotification(
                                   'El pedido aún no está marcado como listo en cocina',
+                                  type: AppMessageType.info,
                                 ),
                           icon: Icon(
                             status == 'listo'
@@ -1398,7 +1473,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                                 ? 'Iniciar Entrega'
                                 : 'Esperando cocina...',
                           ),
-                        )
+                        ),
                     ] else if (isOtherDriver) ...[
                       if (_isAdmin) ...[
                         OutlinedButton(
@@ -1483,8 +1558,9 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                   child: TextButton.icon(
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.secondary,
-                      backgroundColor:
-                          AppColors.secondary.withValues(alpha: 0.08),
+                      backgroundColor: AppColors.secondary.withValues(
+                        alpha: 0.08,
+                      ),
                       visualDensity: VisualDensity.compact,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20),
@@ -1547,10 +1623,7 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     }
 
     final list = showSectionHeaders
-        ? ListView(
-            padding: const EdgeInsets.all(16),
-            children: listChildren,
-          )
+        ? ListView(padding: const EdgeInsets.all(16), children: listChildren)
         : ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: orders.length,
@@ -1654,15 +1727,17 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
     } catch (_) {}
 
     try {
-      _driverStream = Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 5,
-        ),
-      ).listen(
-        _onDriverPosition,
-        onError: (Object e) => debugPrint('Error en stream GPS del mapa: $e'),
-      );
+      _driverStream =
+          Geolocator.getPositionStream(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 5,
+            ),
+          ).listen(
+            _onDriverPosition,
+            onError: (Object e) =>
+                debugPrint('Error en stream GPS del mapa: $e'),
+          );
     } catch (e) {
       debugPrint('No se pudo iniciar el GPS del mapa: $e');
     }
@@ -1786,13 +1861,12 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
     });
 
     if (_remainingOrders.isEmpty) {
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.pop(context);
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('¡Todas las entregas de la ruta fueron completadas!'),
-        ),
+      AppNotifications.show(
+        context,
+        '¡Todas las entregas de la ruta fueron completadas!',
+        type: AppMessageType.success,
       );
+      Navigator.pop(context);
       return;
     }
 
@@ -1824,10 +1898,7 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
 
     if (points.length == 1) {
       points.add(
-        LatLng(
-          points.first.latitude + 0.001,
-          points.first.longitude + 0.001,
-        ),
+        LatLng(points.first.latitude + 0.001, points.first.longitude + 0.001),
       );
     }
 
@@ -1873,7 +1944,10 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
             children: [
               Text(
                 'Contactar a $customerName ($phone)',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
               ListTile(
@@ -1900,8 +1974,9 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
                 title: const Text('Escribir por WhatsApp'),
                 onTap: () async {
                   Navigator.pop(ctx);
-                  final waNumber =
-                      cleanPhone.length == 8 ? '502$cleanPhone' : cleanPhone;
+                  final waNumber = cleanPhone.length == 8
+                      ? '502$cleanPhone'
+                      : cleanPhone;
                   final uri = Uri.parse(
                     'https://wa.me/$waNumber?text=Hola%20${Uri.encodeComponent(customerName)},%20soy%20tu%20repartidor%20de%20K\'OTEMAL,%20voy%20en%20camino%20con%20tu%20pedido.',
                   );
@@ -1925,10 +2000,7 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
         shape: BoxShape.circle,
         border: Border.all(color: Colors.orange, width: 2),
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.2),
-            blurRadius: 6,
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 6),
         ],
       ),
       child: const CircleAvatar(
@@ -1947,10 +2019,7 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
         color: Colors.white,
         shape: BoxShape.circle,
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 6,
-          ),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6),
         ],
       ),
       child: const CircleAvatar(
@@ -2144,10 +2213,8 @@ class _DriverRouteMapScreenState extends State<_DriverRouteMapScreen> {
                       backgroundColor: Colors.green.shade700,
                       foregroundColor: Colors.white,
                     ),
-                    onPressed: () => _showContactOptions(
-                      phone,
-                      _customerName(order),
-                    ),
+                    onPressed: () =>
+                        _showContactOptions(phone, _customerName(order)),
                     icon: const Icon(Icons.chat, size: 18),
                     label: const Text('Contactar'),
                   ),

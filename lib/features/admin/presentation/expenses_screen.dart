@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 
 class ExpensesScreen extends StatefulWidget {
@@ -63,7 +64,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -120,14 +121,18 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     try {
       await _supabase.from('expenses').delete().eq('id', id);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gasto eliminado')),
+      AppNotifications.show(
+        context,
+        'Gasto eliminado.',
+        type: AppMessageType.success,
       );
       await _loadExpenses();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al eliminar gasto: $e')),
+      AppNotifications.show(
+        context,
+        'Error al eliminar el gasto: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -139,10 +144,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => _AddExpenseSheet(
-        onSaved: _loadExpenses,
-        categories: _categories,
-      ),
+      builder: (_) =>
+          _AddExpenseSheet(onSaved: _loadExpenses, categories: _categories),
     );
   }
 
@@ -166,7 +169,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
         return Icons.delivery_dining;
       case 'Personal / Varios':
       default:
-        return(Icons.receipt_long);
+        return (Icons.receipt_long);
     }
   }
 
@@ -188,8 +191,8 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : _buildContent(),
+          ? _buildError()
+          : _buildContent(),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: Colors.amber.shade800,
         foregroundColor: Colors.white,
@@ -209,7 +212,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.red),
             const SizedBox(height: 12),
-            Text('Error al cargar gastos: $_error', textAlign: TextAlign.center),
+            Text(
+              'Error al cargar gastos: $_error',
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadExpenses,
@@ -287,10 +293,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Total de gastos',
-                  style: TextStyle(fontSize: 14),
-                ),
+                const Text('Total de gastos', style: TextStyle(fontSize: 14)),
                 Text(
                   Formatters.currency(_totalExpenses),
                   style: const TextStyle(
@@ -387,7 +390,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
               alignment: Alignment.center,
-              child: Icon(_categoryIcon(category), color: Colors.amber.shade800),
+              child: Icon(
+                _categoryIcon(category),
+                color: Colors.amber.shade800,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -407,7 +413,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                     description.isNotEmpty ? description : 'Sin descripción',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -445,10 +454,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                   const SizedBox(height: 4),
                   Text(
                     'Por: ${expense['registered_by_name']?.toString().trim().isNotEmpty == true ? expense['registered_by_name'] : '—'}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade600,
-                    ),
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
                 ],
               ),
@@ -483,10 +489,7 @@ class _AddExpenseSheet extends StatefulWidget {
   final VoidCallback onSaved;
   final List<String> categories;
 
-  const _AddExpenseSheet({
-    required this.onSaved,
-    required this.categories,
-  });
+  const _AddExpenseSheet({required this.onSaved, required this.categories});
 
   @override
   State<_AddExpenseSheet> createState() => _AddExpenseSheetState();
@@ -560,25 +563,25 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
     final finalCategory = _finalCategory;
 
     if (description.isEmpty) {
-      _showError('La descripción es obligatoria.');
+      _showMessage('La descripción es obligatoria.');
       return;
     }
     if (amount == null || amount <= 0) {
-      _showError('Ingresa un monto válido mayor a 0.');
+      _showMessage('Ingresa un monto válido mayor a 0.');
       return;
     }
     if (registeredBy.isEmpty) {
-      _showError('El campo "Registrado por" es obligatorio.');
+      _showMessage('El campo "Registrado por" es obligatorio.');
       return;
     }
     if (finalCategory.isEmpty) {
-      _showError('La categoría es obligatoria.');
+      _showMessage('La categoría es obligatoria.');
       return;
     }
 
     final user = _supabase.auth.currentUser;
     if (user == null) {
-      _showError('Debes iniciar sesión para registrar un gasto.');
+      _showMessage('Debes iniciar sesión para registrar un gasto.');
       return;
     }
 
@@ -595,22 +598,28 @@ class _AddExpenseSheetState extends State<_AddExpenseSheet> {
       });
 
       if (!mounted) return;
-      Navigator.pop(context);
       widget.onSaved();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gasto registrado')),
+      AppNotifications.show(
+        context,
+        'Gasto registrado.',
+        type: AppMessageType.success,
       );
+      Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      _showError('Error al registrar gasto: $e');
+      _showMessage(
+        'Error al registrar el gasto: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
-  void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.warning,
+  }) {
+    AppNotifications.show(context, message, type: type);
   }
 
   @override

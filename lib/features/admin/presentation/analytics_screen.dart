@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/share_image_file.dart';
 
@@ -101,8 +102,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           )
           .eq('status', 'entregado');
 
-      if (startIso != null) ordersQuery = ordersQuery.gte('created_at', startIso);
-      if (endIso != null) ordersQuery = ordersQuery.lte('created_at', endIso);
+      if (startIso != null) {
+        ordersQuery = ordersQuery.gte('created_at', startIso);
+      }
+      if (endIso != null) {
+        ordersQuery = ordersQuery.lte('created_at', endIso);
+      }
 
       final results = await Future.wait([
         ordersQuery.order('created_at', ascending: false),
@@ -121,7 +126,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -146,12 +151,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   double get _totalRevenue {
-    return _orders.fold(0.0, (sum, o) => sum + ((o['total'] as num?)?.toDouble() ?? 0));
+    return _orders.fold(
+      0.0,
+      (sum, o) => sum + ((o['total'] as num?)?.toDouble() ?? 0),
+    );
   }
 
   int get _totalOrders => _orders.length;
 
-  double get _averageTicket => _totalOrders > 0 ? _totalRevenue / _totalOrders : 0;
+  double get _averageTicket =>
+      _totalOrders > 0 ? _totalRevenue / _totalOrders : 0;
 
   Map<String, double> get _channelDistribution {
     final counts = <String, int>{};
@@ -168,7 +177,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     if (_orders.isEmpty) return 0;
     final ids = <String?, int>{};
     for (final order in _orders) {
-      final key = order['customer_id']?.toString() ?? order['customer_phone']?.toString();
+      final key =
+          order['customer_id']?.toString() ??
+          order['customer_phone']?.toString();
       ids[key] = (ids[key] ?? 0) + 1;
     }
     final recurrents = ids.values.where((c) => c >= 2).length;
@@ -234,13 +245,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   List<_CustomerSummary> get _topCustomers {
     final map = <String?, _CustomerSummary>{};
     for (final order in _orders) {
-      final key = order['customer_id']?.toString() ?? order['customer_phone']?.toString();
+      final key =
+          order['customer_id']?.toString() ??
+          order['customer_phone']?.toString();
       final existing = map[key];
       final name = _customerName(order);
       final phone = order['customer_phone']?.toString() ?? '';
       final total = (order['total'] as num?)?.toDouble() ?? 0;
       if (existing == null) {
-        map[key] = _CustomerSummary(name: name, phone: phone, orders: 1, total: total);
+        map[key] = _CustomerSummary(
+          name: name,
+          phone: phone,
+          orders: 1,
+          total: total,
+        );
       } else {
         map[key] = existing.copyWith(
           orders: existing.orders + 1,
@@ -363,13 +381,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           .replaceAll(RegExp(r'->.*'), '')
           .trim();
       if (cleaned.isNotEmpty) {
-        map[cleaned] = (map[cleaned] ?? 0) + ((item['quantity'] as num?)?.toInt() ?? 1);
+        map[cleaned] =
+            (map[cleaned] ?? 0) + ((item['quantity'] as num?)?.toInt() ?? 1);
       }
     }
-    final list = map.entries
-        .map((e) => _ExtraSummary(name: e.key, count: e.value))
-        .toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
+    final list =
+        map.entries
+            .map((e) => _ExtraSummary(name: e.key, count: e.value))
+            .toList()
+          ..sort((a, b) => b.count.compareTo(a.count));
     return list.take(5).toList();
   }
 
@@ -395,13 +415,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       (accumulators[key] ??= _ZoneAccumulator()).add(lat, lng, total);
     }
 
-    final zones = accumulators.entries
-        .map((entry) => entry.value.toSummary(entry.key))
-        .toList()
-      ..sort((a, b) {
-        final byOrders = b.orders.compareTo(a.orders);
-        return byOrders != 0 ? byOrders : b.revenue.compareTo(a.revenue);
-      });
+    final zones =
+        accumulators.entries
+            .map((entry) => entry.value.toSummary(entry.key))
+            .toList()
+          ..sort((a, b) {
+            final byOrders = b.orders.compareTo(a.orders);
+            return byOrders != 0 ? byOrders : b.revenue.compareTo(a.revenue);
+          });
     return zones;
   }
 
@@ -458,13 +479,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         'accept-language': 'es',
       });
 
-      final response = await http.get(
-        uri,
-        headers: const {
-          'User-Agent': 'KotemalApp/1.0',
-          'Accept': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 6));
+      final response = await http
+          .get(
+            uri,
+            headers: const {
+              'User-Agent': 'KotemalApp/1.0',
+              'Accept': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 6));
 
       if (response.statusCode != 200) return null;
 
@@ -511,8 +534,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo abrir el mapa.')),
+      AppNotifications.show(
+        context,
+        'No se pudo abrir el mapa.',
+        type: AppMessageType.error,
       );
     }
   }
@@ -524,7 +549,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   String _dayLabel(int index) {
-    const days = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+    const days = [
+      'Lunes',
+      'Martes',
+      'Miércoles',
+      'Jueves',
+      'Viernes',
+      'Sábado',
+      'Domingo',
+    ];
     return days[index - 1];
   }
 
@@ -543,7 +576,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       backgroundColor: Colors.grey.shade200,
       child: Text(
         '${index + 1}',
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey.shade700),
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+          color: Colors.grey.shade700,
+        ),
       ),
     );
   }
@@ -573,8 +610,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError()
-              : _buildContent(),
+          ? _buildError()
+          : _buildContent(),
     );
   }
 
@@ -603,7 +640,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ListTile(
                 leading: CircleAvatar(
                   backgroundColor: Colors.deepPurple.withValues(alpha: 0.12),
-                  child: const Icon(Icons.collections, color: Colors.deepPurple),
+                  child: const Icon(
+                    Icons.collections,
+                    color: Colors.deepPurple,
+                  ),
                 ),
                 title: const Text('Compartir TODAS las gráficas'),
                 subtitle: const Text('9 imágenes separadas en un solo envío'),
@@ -618,7 +658,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   child: const Icon(Icons.checklist, color: Colors.teal),
                 ),
                 title: const Text('Elegir qué gráficas enviar'),
-                subtitle: const Text('Marca las tarjetas con checkboxes'),
+                subtitle: const Text(
+                  'Marca las tarjetas con casillas de verificación',
+                ),
                 onTap: () {
                   Navigator.pop(sheetContext);
                   _showChartSelection();
@@ -626,7 +668,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               ),
               ListTile(
                 leading: CircleAvatar(
-                  backgroundColor: const Color(0xFF25D366).withValues(alpha: 0.15),
+                  backgroundColor: const Color(
+                    0xFF25D366,
+                  ).withValues(alpha: 0.15),
                   child: const Icon(Icons.chat, color: Color(0xFF128C7E)),
                 ),
                 title: const Text('Enviar resumen en texto por WhatsApp'),
@@ -645,65 +689,67 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   List<_ChartDescriptor> get _chartDescriptors => [
-        _ChartDescriptor(
-          id: 'resumen',
-          title: 'Resumen Ejecutivo y Distribución por Canal',
-          fileName: '01_resumen_kotemal.png',
-          key: _summaryKey,
-        ),
-        _ChartDescriptor(
-          id: 'pagos_categorias',
-          title: 'Métodos de Pago y Ventas por Categoría',
-          fileName: '02_pagos_categorias.png',
-          key: _paymentsKey,
-        ),
-        _ChartDescriptor(
-          id: 'top_clientes',
-          title: 'Top 10 Clientes que Más Consumen',
-          fileName: '03_top_clientes.png',
-          key: _topCustomersKey,
-        ),
-        _ChartDescriptor(
-          id: 'mas_consumidos',
-          title: 'Platillos Más Consumidos (Top 5)',
-          fileName: '04_mas_consumidos.png',
-          key: _topProductsKey,
-        ),
-        _ChartDescriptor(
-          id: 'menos_consumidos',
-          title: 'Platillos Menos Consumidos (Top 5)',
-          fileName: '05_menos_consumidos.png',
-          key: _bottomProductsKey,
-        ),
-        _ChartDescriptor(
-          id: 'horas_pico',
-          title: 'Horas Pico y Horas Bajas',
-          fileName: '06_horas_pico.png',
-          key: _hourlyKey,
-        ),
-        _ChartDescriptor(
-          id: 'dias_semana',
-          title: 'Rendimiento por Día de la Semana',
-          fileName: '07_dias_semana.png',
-          key: _dailyKey,
-        ),
-        _ChartDescriptor(
-          id: 'top_extras',
-          title: 'Top Extras Más Pedidos',
-          fileName: '08_top_extras.png',
-          key: _extrasKey,
-        ),
-        _ChartDescriptor(
-          id: 'zonas_domicilio',
-          title: 'Zonas / Lugares que Más Piden (Domicilio)',
-          fileName: '09_zonas_domicilio.png',
-          key: _zonesKey,
-        ),
-      ];
+    _ChartDescriptor(
+      id: 'resumen',
+      title: 'Resumen Ejecutivo y Distribución por Canal',
+      fileName: '01_resumen_kotemal.png',
+      key: _summaryKey,
+    ),
+    _ChartDescriptor(
+      id: 'pagos_categorias',
+      title: 'Métodos de Pago y Ventas por Categoría',
+      fileName: '02_pagos_categorias.png',
+      key: _paymentsKey,
+    ),
+    _ChartDescriptor(
+      id: 'top_clientes',
+      title: 'Top 10 Clientes que Más Consumen',
+      fileName: '03_top_clientes.png',
+      key: _topCustomersKey,
+    ),
+    _ChartDescriptor(
+      id: 'mas_consumidos',
+      title: 'Platillos Más Consumidos (Top 5)',
+      fileName: '04_mas_consumidos.png',
+      key: _topProductsKey,
+    ),
+    _ChartDescriptor(
+      id: 'menos_consumidos',
+      title: 'Platillos Menos Consumidos (Top 5)',
+      fileName: '05_menos_consumidos.png',
+      key: _bottomProductsKey,
+    ),
+    _ChartDescriptor(
+      id: 'horas_pico',
+      title: 'Horas Pico y Horas Bajas',
+      fileName: '06_horas_pico.png',
+      key: _hourlyKey,
+    ),
+    _ChartDescriptor(
+      id: 'dias_semana',
+      title: 'Rendimiento por Día de la Semana',
+      fileName: '07_dias_semana.png',
+      key: _dailyKey,
+    ),
+    _ChartDescriptor(
+      id: 'top_extras',
+      title: 'Top Extras Más Pedidos',
+      fileName: '08_top_extras.png',
+      key: _extrasKey,
+    ),
+    _ChartDescriptor(
+      id: 'zonas_domicilio',
+      title: 'Zonas / Lugares que Más Piden (Domicilio)',
+      fileName: '09_zonas_domicilio.png',
+      key: _zonesKey,
+    ),
+  ];
 
   Future<void> _showChartSelection() async {
     final descriptors = _chartDescriptors;
-    final selected = <String>{for (final descriptor in descriptors) descriptor.id};
+    final selected = <String>{
+      for (final descriptor in descriptors) descriptor.id,
+    };
 
     await showModalBottomSheet<void>(
       context: context,
@@ -838,8 +884,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       if (dialogVisible) {
         Navigator.of(context, rootNavigator: true).pop();
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudieron compartir las gráficas: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudieron compartir las gráficas: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -873,7 +921,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       ..writeln()
       ..writeln('*💰 Total vendido:* ${Formatters.currency(_totalRevenue)}')
       ..writeln('*🧾 Órdenes entregadas:* $_totalOrders')
-      ..writeln('*🎟️ Ticket promedio:* ${Formatters.currency(_averageTicket)}');
+      ..writeln(
+        '*🎟️ Ticket promedio:* ${Formatters.currency(_averageTicket)}',
+      );
 
     final channels = _channelDistribution.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -972,12 +1022,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       'https://wa.me/?text=${Uri.encodeComponent(_buildWhatsAppSummary())}',
     );
     try {
-      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
       if (!launched) throw Exception('No se pudo abrir WhatsApp.');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo abrir WhatsApp: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo abrir WhatsApp: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -991,7 +1046,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.red),
             const SizedBox(height: 12),
-            Text('Error al cargar estadísticas: $_error', textAlign: TextAlign.center),
+            Text(
+              'Error al cargar estadísticas: $_error',
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: _loadData,
@@ -1081,8 +1139,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     required String chartId,
     required Widget child,
   }) {
-    final descriptor =
-        _chartDescriptors.firstWhere((chart) => chart.id == chartId);
+    final descriptor = _chartDescriptors.firstWhere(
+      (chart) => chart.id == chartId,
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: _ShareableChartCard(
@@ -1121,7 +1180,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
                 side: BorderSide(
-                  color: selected ? Colors.deepPurple.shade300 : Colors.transparent,
+                  color: selected
+                      ? Colors.deepPurple.shade300
+                      : Colors.transparent,
                 ),
               ),
               onSelected: (_) {
@@ -1266,7 +1327,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
     final paymentEntries = paymentTotals.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final maxPayment = paymentEntries.isEmpty ? 0.0 : paymentEntries.first.value;
+    final maxPayment = paymentEntries.isEmpty
+        ? 0.0
+        : paymentEntries.first.value;
     final maxCategory = categories.isEmpty ? 0.0 : categories.first.revenue;
 
     return Padding(
@@ -1306,10 +1369,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ...categories.map((category) {
               return _MetricBar(
                 label: category.category,
-                value: '${category.quantity} uds · '
+                value:
+                    '${category.quantity} uds · '
                     '${Formatters.currency(category.revenue)}',
-                progress:
-                    maxCategory > 0 ? category.revenue / maxCategory : 0,
+                progress: maxCategory > 0 ? category.revenue / maxCategory : 0,
                 color: Colors.deepPurple,
                 icon: Icons.category_outlined,
               );
@@ -1322,7 +1385,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildZonesCard(List<_ZoneSummary> zones) {
     if (zones.isEmpty) {
       return _EmptyCard(
-        message: 'No hay pedidos a domicilio con ubicación registrada en este período.',
+        message:
+            'No hay pedidos a domicilio con ubicación registrada en este período.',
       );
     }
 
@@ -1341,7 +1405,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.place_outlined, size: 18, color: Colors.green.shade700),
+                Icon(
+                  Icons.place_outlined,
+                  size: 18,
+                  color: Colors.green.shade700,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -1397,7 +1465,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                               Text(
                                 '${zone.orders} pedido${zone.orders == 1 ? '' : 's'} · '
                                 '${Formatters.currency(zone.revenue)}',
-                                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade600,
+                                ),
                               ),
                             ],
                           ),
@@ -1419,7 +1490,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         value: progress.toDouble(),
                         minHeight: 8,
                         backgroundColor: Colors.grey.shade200,
-                        valueColor: AlwaysStoppedAnimation(Colors.green.shade400),
+                        valueColor: AlwaysStoppedAnimation(
+                          Colors.green.shade400,
+                        ),
                       ),
                     ),
                   ],
@@ -1459,11 +1532,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       children: [
                         Text(
                           customer.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
                         ),
                         Text(
                           '${customer.orders} pedido${customer.orders == 1 ? '' : 's'}',
-                          style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade600,
+                          ),
                         ),
                       ],
                     ),
@@ -1485,12 +1564,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  Widget _buildProductRankingCard(List<_ProductSummary> products, {required bool isTop}) {
+  Widget _buildProductRankingCard(
+    List<_ProductSummary> products, {
+    required bool isTop,
+  }) {
     if (products.isEmpty) {
       return _EmptyCard(message: 'No hay datos de platillos en este período.');
     }
 
-    final maxQuantity = products.map((p) => p.quantity).fold(0, (a, b) => a > b ? a : b);
+    final maxQuantity = products
+        .map((p) => p.quantity)
+        .fold(0, (a, b) => a > b ? a : b);
 
     return Card(
       color: Colors.white,
@@ -1502,7 +1586,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           children: products.asMap().entries.map((entry) {
             final index = entry.key;
             final product = entry.value;
-            final progress = maxQuantity > 0 ? product.quantity / maxQuantity : 0.0;
+            final progress = maxQuantity > 0
+                ? product.quantity / maxQuantity
+                : 0.0;
 
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -1513,13 +1599,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     children: [
                       CircleAvatar(
                         radius: 12,
-                        backgroundColor: isTop ? Colors.green.shade50 : Colors.red.shade50,
+                        backgroundColor: isTop
+                            ? Colors.green.shade50
+                            : Colors.red.shade50,
                         child: Text(
                           '${index + 1}',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: isTop ? Colors.green.shade800 : Colors.red.shade700,
+                            color: isTop
+                                ? Colors.green.shade800
+                                : Colors.red.shade700,
                           ),
                         ),
                       ),
@@ -1527,7 +1617,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       Expanded(
                         child: Text(
                           product.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                       Text(
@@ -1587,7 +1680,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         child: Column(
           children: sortedHours.map((hour) {
             final isPeak = hour.hour == peak.hour;
-            final isLowest = hour.hour == lowest.hour && hour.orders < peak.orders;
+            final isLowest =
+                hour.hour == lowest.hour && hour.orders < peak.orders;
             final progress = maxOrders > 0 ? hour.orders / maxOrders : 0.0;
 
             return Padding(
@@ -1598,7 +1692,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     width: 72,
                     child: Text(
                       _hourLabel(hour.hour),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   Expanded(
@@ -1612,8 +1709,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           isPeak
                               ? Colors.green.shade500
                               : isLowest
-                                  ? Colors.amber.shade500
-                                  : Colors.deepPurple.shade200,
+                              ? Colors.amber.shade500
+                              : Colors.deepPurple.shade200,
                         ),
                       ),
                     ),
@@ -1621,7 +1718,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   const SizedBox(width: 10),
                   Text(
                     '${hour.orders}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   if (isPeak) ...[
                     const SizedBox(width: 4),
@@ -1642,7 +1742,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   Widget _buildDailyCard(Map<int, _DaySummary> daily) {
     final sortedDays = List<_DaySummary>.generate(
       7,
-      (i) => daily[i + 1] ?? _DaySummary(dayIndex: i + 1, orders: 0, revenue: 0),
+      (i) =>
+          daily[i + 1] ?? _DaySummary(dayIndex: i + 1, orders: 0, revenue: 0),
     );
 
     if (_orders.isEmpty) {
@@ -1662,7 +1763,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         child: Column(
           children: sortedDays.map((day) {
             final isPeak = day.dayIndex == peak.dayIndex;
-            final isLowest = day.dayIndex == lowest.dayIndex && day.orders < peak.orders;
+            final isLowest =
+                day.dayIndex == lowest.dayIndex && day.orders < peak.orders;
             final progress = maxOrders > 0 ? day.orders / maxOrders : 0.0;
 
             return Padding(
@@ -1673,7 +1775,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     width: 84,
                     child: Text(
                       _dayLabel(day.dayIndex),
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   Expanded(
@@ -1687,8 +1792,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           isPeak
                               ? Colors.green.shade500
                               : isLowest
-                                  ? Colors.amber.shade500
-                                  : Colors.deepPurple.shade200,
+                              ? Colors.amber.shade500
+                              : Colors.deepPurple.shade200,
                         ),
                       ),
                     ),
@@ -1699,11 +1804,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     children: [
                       Text(
                         '${day.orders} ped.',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       Text(
                         Formatters.currency(day.revenue),
-                        style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.grey.shade600,
+                        ),
                       ),
                     ],
                   ),
@@ -1765,7 +1876,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       children: [
                         Text(
                           extra.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
                         ),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(6),
@@ -1773,7 +1887,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                             value: progress.toDouble(),
                             minHeight: 6,
                             backgroundColor: Colors.grey.shade200,
-                            valueColor: AlwaysStoppedAnimation(Colors.deepPurple.shade300),
+                            valueColor: AlwaysStoppedAnimation(
+                              Colors.deepPurple.shade300,
+                            ),
                           ),
                         ),
                       ],
@@ -1782,7 +1898,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   const SizedBox(width: 10),
                   Text(
                     '${extra.count}',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ),
@@ -1888,7 +2007,11 @@ class _Badge extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color),
+        style: TextStyle(
+          fontSize: 9,
+          fontWeight: FontWeight.bold,
+          color: color,
+        ),
       ),
     );
   }
@@ -2261,9 +2384,7 @@ class _ShareProgressDialog extends StatelessWidget {
               child: CircularProgressIndicator(strokeWidth: 2.5),
             ),
             SizedBox(width: 16),
-            Flexible(
-              child: Text('Generando imágenes…'),
-            ),
+            Flexible(child: Text('Generando imágenes…')),
           ],
         ),
       ),

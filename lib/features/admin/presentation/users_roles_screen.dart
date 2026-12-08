@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/app_notifications.dart';
 
 class UsersRolesScreen extends StatefulWidget {
   const UsersRolesScreen({super.key});
@@ -63,7 +64,9 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
       case 'cliente':
         return const [];
       case 'cocinero':
-        return existing.isEmpty ? const ['cocina'] : List<String>.from(existing);
+        return existing.isEmpty
+            ? const ['cocina']
+            : List<String>.from(existing);
       case 'repartidor':
         return existing.isEmpty ? const ['rutas'] : List<String>.from(existing);
       default:
@@ -106,7 +109,7 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
         _isLoading = false;
         _errorMessage = null;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
 
       if (allowRetry) {
@@ -119,7 +122,7 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
       setState(() {
         _isLoading = false;
         _errorMessage =
-            'No se pudieron cargar los usuarios. Revisa tu conexión e inténtalo de nuevo.';
+            'No se pudieron cargar los usuarios: ${AppNotifications.translateToSpanish(error)}';
       });
     }
   }
@@ -146,14 +149,16 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
     }
 
     try {
-      await _supabase.from('profiles').update({
-        'role': newRole,
-        'allowed_modules': updatedModules,
-      }).eq('id', userId);
+      await _supabase
+          .from('profiles')
+          .update({'role': newRole, 'allowed_modules': updatedModules})
+          .eq('id', userId);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Rol actualizado a $newRole')),
+      AppNotifications.show(
+        context,
+        'Rol actualizado a $newRole',
+        type: AppMessageType.success,
       );
       await _loadUsers(showSpinner: false);
     } catch (e) {
@@ -165,8 +170,10 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
         });
       }
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al cambiar rol: $e')),
+      AppNotifications.show(
+        context,
+        'Error al cambiar rol: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -197,17 +204,16 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
     });
 
     try {
-      await _supabase.from('profiles').update({
-        'allowed_modules': updatedModules,
-      }).eq('id', userId);
+      await _supabase
+          .from('profiles')
+          .update({'allowed_modules': updatedModules})
+          .eq('id', userId);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${_moduleLabels[module]} ${enabled ? 'activado' : 'desactivado'}',
-          ),
-        ),
+      AppNotifications.show(
+        context,
+        '${_moduleLabels[module]} ${enabled ? 'activado' : 'desactivado'}',
+        type: AppMessageType.success,
       );
     } catch (e) {
       if (!mounted) return;
@@ -219,8 +225,10 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
         };
       });
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error al actualizar permiso: $e')),
+      AppNotifications.show(
+        context,
+        'Error al actualizar permiso: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -450,10 +458,7 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
           backgroundColor: color.withValues(alpha: 0.18),
           child: Icon(_roleIcon(role), color: color),
         ),
-        title: Text(
-          name,
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
+        title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Text('Tel: $phone | Puntos: $points'),
         trailing: DropdownButton<String>(
           value: role,

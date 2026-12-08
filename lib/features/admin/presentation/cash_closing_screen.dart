@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/excel_report_service.dart';
 import '../../../core/services/store_hours_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/share_excel_file.dart';
 import '../../../core/utils/share_pdf_file.dart';
@@ -848,7 +849,7 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -859,8 +860,10 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
       await action();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo generar el reporte: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo generar el reporte: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -911,17 +914,19 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
   Future<void> _closeCashRegister() async {
     final user = _supabase.auth.currentUser;
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Debes iniciar sesión como administrador.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Debes iniciar sesión como administrador.',
+        type: AppMessageType.warning,
       );
       return;
     }
 
     if (_paidOrders.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No hay órdenes abiertas para cerrar.')),
+      AppNotifications.show(
+        context,
+        'No hay órdenes abiertas para cerrar.',
+        type: AppMessageType.info,
       );
       return;
     }
@@ -1082,9 +1087,11 @@ class _CashClosingScreenState extends State<CashClosingScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _closing = false);
-      ScaffoldMessenger.of(
+      AppNotifications.show(
         context,
-      ).showSnackBar(SnackBar(content: Text('Error al cerrar la caja: $e')));
+        'Error al cerrar la caja: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -1767,7 +1774,7 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -1782,8 +1789,10 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
       await action();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo generar el reporte: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo generar el reporte: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -2029,19 +2038,19 @@ class _ClosureHistoryScreenState extends State<_ClosureHistoryScreen> {
           .eq('id', closureId);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Cierre reabierto. Las órdenes volvieron a la caja activa.',
-          ),
-        ),
+      AppNotifications.show(
+        context,
+        'Cierre reabierto. Las órdenes volvieron a la caja activa.',
+        type: AppMessageType.success,
       );
       _reload();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
+      AppNotifications.show(
         context,
-      ).showSnackBar(SnackBar(content: Text('Error al reabrir el cierre: $e')));
+        'Error al reabrir el cierre: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 
@@ -2439,7 +2448,7 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = AppNotifications.translateToSpanish(e);
         _loading = false;
       });
     }
@@ -2450,8 +2459,10 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
       await action();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo generar el reporte: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudo generar el reporte: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -2543,9 +2554,11 @@ class _ClosureDetailViewState extends State<_ClosureDetailView> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _reopening = false);
-      ScaffoldMessenger.of(
+      AppNotifications.show(
         context,
-      ).showSnackBar(SnackBar(content: Text('Error al reabrir el cierre: $e')));
+        'Error al reabrir el cierre: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
+      );
     }
   }
 

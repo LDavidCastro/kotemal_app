@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/app_notifications.dart';
 
 const _backgroundColor = Color(0xFFF3ECE4);
 const _textColor = Color(0xFF4B2618);
@@ -116,11 +117,12 @@ class _PromotionsTabState extends State<_PromotionsTab> {
     _loadData();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppNotifications.show(context, message, type: type);
   }
 
   Future<void> _loadData() async {
@@ -145,7 +147,10 @@ class _PromotionsTabState extends State<_PromotionsTab> {
         });
       }
     } catch (error) {
-      _showMessage('No se pudieron cargar las promociones: $error');
+      _showMessage(
+        'No se pudieron cargar las promociones: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -162,10 +167,16 @@ class _PromotionsTabState extends State<_PromotionsTab> {
     try {
       await _supabase.from('promo_banners').insert(data);
       if (!mounted) return;
-      _showMessage('Promoción creada correctamente.');
+      _showMessage(
+        'Promoción creada correctamente.',
+        type: AppMessageType.success,
+      );
       await _loadData();
     } catch (error) {
-      _showMessage('No se pudo crear la promoción: $error');
+      _showMessage(
+        'No se pudo crear la promoción: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -184,7 +195,10 @@ class _PromotionsTabState extends State<_PromotionsTab> {
           .eq('id', banner['id']);
       await _loadData();
     } catch (error) {
-      _showMessage('No se pudo actualizar la promoción: $error');
+      _showMessage(
+        'No se pudo actualizar la promoción: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -203,10 +217,13 @@ class _PromotionsTabState extends State<_PromotionsTab> {
     try {
       await _supabase.from('promo_banners').delete().eq('id', banner['id']);
       if (!mounted) return;
-      _showMessage('Promoción eliminada.');
+      _showMessage('Promoción eliminada.', type: AppMessageType.success);
       await _loadData();
     } catch (error) {
-      _showMessage('No se pudo eliminar la promoción: $error');
+      _showMessage(
+        'No se pudo eliminar la promoción: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -321,11 +338,12 @@ class _PromotionFormDialogState extends State<_PromotionFormDialog> {
     super.dispose();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppNotifications.show(context, message, type: type);
   }
 
   Future<void> _pickAndUploadImage() async {
@@ -333,7 +351,10 @@ class _PromotionFormDialogState extends State<_PromotionFormDialog> {
     try {
       file = await ImagePicker().pickImage(source: ImageSource.gallery);
     } catch (error) {
-      _showMessage('No se pudo abrir la galería: $error');
+      _showMessage(
+        'No se pudo abrir la galería: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
       return;
     }
     if (file == null || !mounted) return;
@@ -345,7 +366,10 @@ class _PromotionFormDialogState extends State<_PromotionFormDialog> {
         : '';
     final contentType = _imageContentTypes[extension];
     if (contentType == null) {
-      _showMessage('Selecciona una imagen GIF, JPG, JPEG, PNG o WEBP.');
+      _showMessage(
+        'Selecciona una imagen GIF, JPG, JPEG, PNG o WEBP.',
+        type: AppMessageType.warning,
+      );
       return;
     }
 
@@ -368,10 +392,16 @@ class _PromotionFormDialogState extends State<_PromotionFormDialog> {
 
       if (mounted) {
         setState(() => _imageUrlController.text = publicUrl);
-        _showMessage('Imagen subida correctamente.');
+        _showMessage(
+          'Imagen subida correctamente.',
+          type: AppMessageType.success,
+        );
       }
     } catch (error) {
-      _showMessage('No se pudo subir la imagen: $error');
+      _showMessage(
+        'No se pudo subir la imagen: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -753,11 +783,12 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
     super.dispose();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppNotifications.show(context, message, type: type);
   }
 
   Future<void> _loadAnnouncements() async {
@@ -775,7 +806,10 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
         );
       }
     } catch (error) {
-      _showMessage('No se pudieron cargar los comunicados: $error');
+      _showMessage(
+        'No se pudieron cargar los comunicados: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -806,7 +840,10 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
     try {
       file = await ImagePicker().pickImage(source: ImageSource.gallery);
     } catch (error) {
-      _showMessage('No se pudo abrir la galería: $error');
+      _showMessage(
+        'No se pudo abrir la galería: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
       return;
     }
     if (file == null || !mounted) return;
@@ -818,7 +855,10 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
         : '';
     final contentType = _imageContentTypes[extension];
     if (contentType == null) {
-      _showMessage('Selecciona una imagen GIF, JPG, JPEG, PNG o WEBP.');
+      _showMessage(
+        'Selecciona una imagen GIF, JPG, JPEG, PNG o WEBP.',
+        type: AppMessageType.warning,
+      );
       return;
     }
 
@@ -841,10 +881,16 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
 
       if (mounted) {
         setState(() => _backgroundImageUrlController.text = publicUrl);
-        _showMessage('Imagen de fondo subida correctamente.');
+        _showMessage(
+          'Imagen de fondo subida correctamente.',
+          type: AppMessageType.success,
+        );
       }
     } catch (error) {
-      _showMessage('No se pudo subir la imagen de fondo: $error');
+      _showMessage(
+        'No se pudo subir la imagen de fondo: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -878,10 +924,16 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
           .neq('id', inserted['id']);
       if (!mounted) return;
       _clearForm();
-      _showMessage('Comunicado publicado y activado como principal.');
+      _showMessage(
+        'Comunicado publicado y activado como principal.',
+        type: AppMessageType.success,
+      );
       await _loadAnnouncements();
     } catch (error) {
-      _showMessage('No se pudo publicar el comunicado: $error');
+      _showMessage(
+        'No se pudo publicar el comunicado: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -911,10 +963,14 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
         isActive
             ? 'Comunicado activado como principal.'
             : 'Comunicado desactivado.',
+        type: AppMessageType.success,
       );
       await _loadAnnouncements();
     } catch (error) {
-      _showMessage('No se pudo actualizar el comunicado: $error');
+      _showMessage(
+        'No se pudo actualizar el comunicado: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -936,10 +992,13 @@ class _AnnouncementsTabState extends State<_AnnouncementsTab> {
           .delete()
           .eq('id', announcement['id']);
       if (!mounted) return;
-      _showMessage('Comunicado eliminado.');
+      _showMessage('Comunicado eliminado.', type: AppMessageType.success);
       await _loadAnnouncements();
     } catch (error) {
-      _showMessage('No se pudo eliminar el comunicado: $error');
+      _showMessage(
+        'No se pudo eliminar el comunicado: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -1667,11 +1726,12 @@ class _SocialLinksTabState extends State<_SocialLinksTab> {
     _loadLinks();
   }
 
-  void _showMessage(String message) {
+  void _showMessage(
+    String message, {
+    AppMessageType type = AppMessageType.info,
+  }) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    AppNotifications.show(context, message, type: type);
   }
 
   Future<void> _loadLinks() async {
@@ -1685,7 +1745,10 @@ class _SocialLinksTabState extends State<_SocialLinksTab> {
         setState(() => _links = List<Map<String, dynamic>>.from(response));
       }
     } catch (error) {
-      _showMessage('No se pudieron cargar las redes sociales: $error');
+      _showMessage(
+        'No se pudieron cargar las redes sociales: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -1709,10 +1772,14 @@ class _SocialLinksTabState extends State<_SocialLinksTab> {
       if (!mounted) return;
       _showMessage(
         isEditing ? 'Red social actualizada.' : 'Red social agregada.',
+        type: AppMessageType.success,
       );
       await _loadLinks();
     } catch (error) {
-      _showMessage('No se pudo guardar la red social: $error');
+      _showMessage(
+        'No se pudo guardar la red social: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -1728,7 +1795,10 @@ class _SocialLinksTabState extends State<_SocialLinksTab> {
           .eq('id', link['id']);
       await _loadLinks();
     } catch (error) {
-      _showMessage('No se pudo actualizar la red social: $error');
+      _showMessage(
+        'No se pudo actualizar la red social: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
@@ -1747,10 +1817,13 @@ class _SocialLinksTabState extends State<_SocialLinksTab> {
     try {
       await _supabase.from('social_links').delete().eq('id', link['id']);
       if (!mounted) return;
-      _showMessage('Red social eliminada.');
+      _showMessage('Red social eliminada.', type: AppMessageType.success);
       await _loadLinks();
     } catch (error) {
-      _showMessage('No se pudo eliminar la red social: $error');
+      _showMessage(
+        'No se pudo eliminar la red social: ${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
     } finally {
       if (mounted) setState(() => _isMutating = false);
     }
