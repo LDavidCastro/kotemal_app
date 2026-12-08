@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/models/reward_tier.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/utils/image_focus_helper.dart';
 import '../../menu/presentation/product_customization_dialog.dart';
@@ -46,12 +47,11 @@ class CartScreen extends ConsumerWidget {
           );
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Opciones de "${item.product.name}" actualizadas ✓'),
-            duration: const Duration(seconds: 1),
-          ),
+        AppNotifications.show(
+          context,
+          'Opciones de "${item.product.name}" actualizadas.',
+          type: AppMessageType.success,
+          duration: const Duration(seconds: 1),
         );
       }
     }

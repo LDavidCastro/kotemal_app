@@ -7,6 +7,7 @@ import '../../../core/models/reward_tier.dart';
 import '../../../core/services/order_alert_service.dart';
 import '../../../core/widgets/alert_settings_sheet.dart';
 import '../../../core/widgets/app_update_card.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
 
@@ -26,6 +27,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Map<String, dynamic>> _socialLinks = const [];
   Set<int> _claimedSocialLinkIds = <int>{};
   final Set<int> _claimingSocialLinkIds = <int>{};
+  String? _socialLinksError;
+  Object? _lastOrdersError;
+  Object? _lastRewardsError;
 
   @override
   void initState() {
@@ -59,9 +63,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(
+        AppNotifications.show(
           context,
-        ).showSnackBar(SnackBar(content: Text('Error al cargar perfil: $e')));
+          'No se pudo cargar el perfil: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     }
   }
@@ -91,15 +97,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
         setState(() {
           _socialLinks = List<Map<String, dynamic>>.from(response);
           _claimedSocialLinkIds = claimedIds;
+          _socialLinksError = null;
           _isSocialLoading = false;
         });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
+        final message = AppNotifications.translateToSpanish(error);
         setState(() {
           _socialLinks = const [];
+          _socialLinksError = message;
           _isSocialLoading = false;
         });
+        AppNotifications.show(
+          context,
+          'No se pudieron cargar las redes sociales: $message',
+          type: AppMessageType.error,
+        );
       }
     }
   }
@@ -108,8 +122,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final rawUrl = link['url']?.toString().trim() ?? '';
     final uri = Uri.tryParse(rawUrl);
     if (uri == null || !uri.hasScheme) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('El enlace de esta red no es válido.')),
+      AppNotifications.show(
+        context,
+        'El enlace de esta red no es válido.',
+        type: AppMessageType.warning,
       );
       return;
     }
@@ -122,18 +138,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     if (!mounted) return;
     if (!launched) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo abrir el enlace.')),
+      AppNotifications.show(
+        context,
+        'No se pudo abrir el enlace.',
+        type: AppMessageType.error,
       );
       return;
     }
 
     final user = _supabase.auth.currentUser;
     if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Inicia sesión para ganar puntos por seguirnos.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Inicia sesión para ganar puntos por seguirnos.',
+        type: AppMessageType.info,
       );
       return;
     }
@@ -184,13 +202,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _claimedSocialLinkIds.add(socialLinkId);
             _profileData = {...?_profileData, 'points': updatedPoints};
           });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '¡Gracias por seguirnos! Ganaste +$rewardPoints puntos',
-              ),
-              backgroundColor: Colors.green.shade700,
-            ),
+          AppNotifications.show(
+            context,
+            '¡Gracias por seguirnos! Ganaste +$rewardPoints puntos.',
+            type: AppMessageType.success,
           );
         }
       } catch (_) {
@@ -206,8 +221,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudieron reclamar los puntos: $error')),
+        AppNotifications.show(
+          context,
+          'No se pudieron reclamar los puntos: ${AppNotifications.translateToSpanish(error)}',
+          type: AppMessageType.error,
         );
       }
     } finally {
@@ -276,6 +293,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const Padding(
                 padding: EdgeInsets.all(20),
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_socialLinksError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Text(
+                  'No se pudieron cargar las redes sociales:\n$_socialLinksError',
+                  style: const TextStyle(color: AppColors.secondary),
+                ),
               )
             else if (_socialLinks.isEmpty)
               const Padding(
@@ -363,8 +388,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     await _fetchProfile();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Datos actualizados correctamente')),
+    AppNotifications.show(
+      context,
+      'Datos actualizados correctamente.',
+      type: AppMessageType.success,
     );
   }
 
@@ -450,6 +477,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Center(child: CircularProgressIndicator());
+                    }
+                    if (snapshot.hasError) {
+                      return _buildOrdersHistoryError(snapshot.error!);
                     }
                     final orders = snapshot.data ?? [];
                     if (orders.isEmpty) {
@@ -612,11 +642,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       return const Center(child: CircularProgressIndicator());
                     }
                     if (snapshot.hasError) {
-                      return const Center(
-                        child: Text(
-                          'No se pudo cargar el historial de movimientos.',
-                        ),
-                      );
+                      return _buildRewardsHistoryError(snapshot.error!);
                     }
                     final history = snapshot.data ?? [];
                     if (history.isEmpty) {
@@ -660,6 +686,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildOrdersHistoryError(Object error) {
+    final message = AppNotifications.translateToSpanish(error);
+    if (!identical(_lastOrdersError, error)) {
+      _lastOrdersError = error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppNotifications.show(
+          context,
+          'No se pudo cargar el historial de pedidos: $message',
+          type: AppMessageType.error,
+        );
+      });
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'No se pudo cargar el historial de pedidos:\n$message',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRewardsHistoryError(Object error) {
+    final message = AppNotifications.translateToSpanish(error);
+    if (!identical(_lastRewardsError, error)) {
+      _lastRewardsError = error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppNotifications.show(
+          context,
+          'No se pudo cargar el historial de movimientos: $message',
+          type: AppMessageType.error,
+        );
+      });
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(
+          'No se pudo cargar el historial de movimientos:\n$message',
+          textAlign: TextAlign.center,
+        ),
+      ),
     );
   }
 
@@ -962,8 +1038,10 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudieron actualizar los datos: $e')),
+      AppNotifications.show(
+        context,
+        'No se pudieron actualizar los datos: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }

@@ -9,6 +9,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/map_style_selector.dart';
 import '../../../core/widgets/store_hours_order_guard.dart';
@@ -89,19 +90,20 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
           _isLocationConfirmed = true;
         });
         _mapController.move(newPos, 16);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Ubicación GPS capturada con éxito ✓'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 2),
-          ),
+        AppNotifications.show(
+          context,
+          'Ubicación GPS capturada correctamente.',
+          type: AppMessageType.success,
+          duration: const Duration(seconds: 2),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppNotifications.show(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+          AppNotifications.translateToSpanish(e),
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoadingGps = false);
@@ -122,41 +124,38 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
         .toDouble();
 
     if (cartItems.isEmpty) {
-      ScaffoldMessenger.of(
+      AppNotifications.show(
         context,
-      ).showSnackBar(const SnackBar(content: Text('El carrito está vacío.')));
+        'El carrito está vacío.',
+        type: AppMessageType.warning,
+      );
       return;
     }
 
     if (_nameController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Ingresa el nombre de quien recibe u ordena el pedido.',
-          ),
-        ),
+      AppNotifications.show(
+        context,
+        'Ingresa el nombre de quien recibe u ordena el pedido.',
+        type: AppMessageType.warning,
       );
       return;
     }
 
     if (_phoneController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Ingresa un número de teléfono de contacto.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Ingresa un número de teléfono de contacto.',
+        type: AppMessageType.warning,
       );
       return;
     }
 
     if (!_isLocationConfirmed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Debes presionar "Obtener Mi GPS" o mover el pin hasta tu dirección antes de enviar.',
-          ),
-          backgroundColor: Colors.deepOrange,
-          duration: Duration(seconds: 3),
-        ),
+      AppNotifications.show(
+        context,
+        'Presiona "Obtener Mi GPS" o mueve el marcador hasta tu dirección antes de enviar.',
+        type: AppMessageType.warning,
+        duration: const Duration(seconds: 3),
       );
       return;
     }
@@ -235,12 +234,10 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
           );
         } catch (e) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Pedido creado, pero no se pudo canjear la recompensa: $e',
-                ),
-              ),
+            AppNotifications.show(
+              context,
+              'Pedido creado, pero no se pudo canjear la recompensa: ${AppNotifications.translateToSpanish(e)}',
+              type: AppMessageType.warning,
             );
           }
         }
@@ -260,9 +257,11 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppNotifications.show(
           context,
-        ).showSnackBar(SnackBar(content: Text('Error al enviar pedido: $e')));
+          'No se pudo enviar el pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSendingOrder = false);

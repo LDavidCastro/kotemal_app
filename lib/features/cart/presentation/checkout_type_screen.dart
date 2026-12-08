@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/store_hours_order_guard.dart';
 import '../presentation/cart_controller.dart';
@@ -137,30 +138,28 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
     );
 
     if (deliveryType == 'local' && _tableController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Por favor indica tu número o nombre de mesa.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Por favor indica tu número o nombre de mesa.',
+        type: AppMessageType.warning,
       );
       return;
     }
 
     if (_nameController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Ingresa el nombre de quien recibe u ordena el pedido.',
-          ),
-        ),
+      AppNotifications.show(
+        context,
+        'Ingresa el nombre de quien recibe u ordena el pedido.',
+        type: AppMessageType.warning,
       );
       return;
     }
 
     if (!isPosMode && _phoneController.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Ingresa tu número de teléfono de contacto.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Ingresa tu número de teléfono de contacto.',
+        type: AppMessageType.warning,
       );
       return;
     }
@@ -245,12 +244,10 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
           );
         } catch (e) {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Pedido creado, pero no se pudo canjear la recompensa: $e',
-                ),
-              ),
+            AppNotifications.show(
+              context,
+              'Pedido creado, pero no se pudo canjear la recompensa: ${AppNotifications.translateToSpanish(e)}',
+              type: AppMessageType.warning,
             );
           }
         }
@@ -264,18 +261,10 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
 
       if (isPosMode) {
         // Deja el mostrador listo para el siguiente cliente.
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.green.shade700,
-            content: Text(
-              '✓ Pedido enviado a cocina',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
+        AppNotifications.show(
+          context,
+          'Pedido enviado a cocina.',
+          type: AppMessageType.success,
         );
         Navigator.of(context).popUntil((route) => route.isFirst);
       } else {
@@ -288,9 +277,11 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        AppNotifications.show(
           context,
-        ).showSnackBar(SnackBar(content: Text('Error al enviar pedido: $e')));
+          'No se pudo enviar el pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
       }
     } finally {
       if (mounted) setState(() => _isSending = false);

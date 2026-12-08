@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../domain/product.dart';
 import 'widgets/product_image_viewer.dart';
 import '../../../core/utils/image_focus_helper.dart';
@@ -157,21 +158,25 @@ class _ProductCustomizationDialogState
         'PERSONALIZACIONES PostgrestException -> code=${e.code} '
         'message=${e.message} details=${e.details} hint=${e.hint}',
       );
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = '${e.code}: ${e.message}';
-        });
-      }
+      _handleLoadError(e);
     } catch (e, st) {
       debugPrint('PERSONALIZACIONES error inesperado: $e\n$st');
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = e.toString();
-        });
-      }
+      _handleLoadError(e);
     }
+  }
+
+  void _handleLoadError(Object error) {
+    if (!mounted) return;
+    final message = AppNotifications.translateToSpanish(error);
+    setState(() {
+      _isLoading = false;
+      _errorMessage = message;
+    });
+    AppNotifications.show(
+      context,
+      'No se pudieron cargar las personalizaciones: $message',
+      type: AppMessageType.error,
+    );
   }
 
   void _recalcExtras() {

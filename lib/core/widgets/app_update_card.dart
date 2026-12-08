@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ota_update/ota_update.dart';
 import '../services/update_service.dart';
+import '../utils/app_notifications.dart';
 
 class AppUpdateCard extends StatefulWidget {
   final Color? backgroundColor;
@@ -16,6 +17,7 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
   bool _isChecking = false;
   AppUpdateInfo? _updateInfo;
   String? _downloadProgress;
+  String? _checkError;
 
   @override
   void initState() {
@@ -24,13 +26,36 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
   }
 
   Future<void> _check() async {
-    setState(() => _isChecking = true);
-    final info = await UpdateService.checkForUpdate();
-    if (mounted) {
+    setState(() {
+      _isChecking = true;
+      _checkError = null;
+    });
+
+    try {
+      final info = await UpdateService.checkForUpdate();
+      if (!mounted) return;
+      setState(() => _updateInfo = info);
+      if (info.hasUpdate && info.downloadUrl == null) {
+        AppNotifications.show(
+          context,
+          'Hay una nueva versión, pero no se encontró el instalador para Android.',
+          type: AppMessageType.warning,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final message = AppNotifications.translateToSpanish(e);
       setState(() {
-        _updateInfo = info;
-        _isChecking = false;
+        _updateInfo = null;
+        _checkError = message;
       });
+      AppNotifications.show(
+        context,
+        message,
+        type: AppMessageType.error,
+      );
+    } finally {
+      if (mounted) setState(() => _isChecking = false);
     }
   }
 
@@ -49,13 +74,18 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
       }, onError: (e) {
         if (!mounted) return;
         setState(() => _downloadProgress = null);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al descargar actualización: $e')),
+        AppNotifications.show(
+          context,
+          'No se pudo descargar la actualización: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
         );
       });
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No se pudo iniciar la descarga: $e')),
+      if (!mounted) return;
+      AppNotifications.show(
+        context,
+        'No se pudo iniciar la descarga: ${AppNotifications.translateToSpanish(e)}',
+        type: AppMessageType.error,
       );
     }
   }
@@ -142,6 +172,24 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                   icon: const Icon(Icons.download),
                   label: const Text('Descargar e Instalar Actualización'),
                   onPressed: () => _startUpdate(_updateInfo!.downloadUrl!),
+                ),
+              ),
+            ] else if (_checkError != null && !_isChecking) ...[
+              Text(
+                _checkError!,
+                style: const TextStyle(
+                  color: Color(0xFFC62828),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ] else if (_updateInfo != null && _updateInfo!.hasUpdate) ...[
+              Text(
+                'Nueva versión v${_updateInfo!.latestVersion} disponible, pero no se encontró el instalador para Android.',
+                style: TextStyle(
+                  color: Colors.orange.shade900,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ] else if (!_isChecking) ...[

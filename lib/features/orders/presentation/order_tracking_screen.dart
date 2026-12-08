@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/map_style_selector.dart';
 
@@ -27,6 +28,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   int _etaMinutes = 0;
   double _distanceKm = 0;
   bool _isFetchingRoute = false;
+  Object? _lastOrderError;
 
   Future<void> _updateRouteIfNeeded(LatLng origin, LatLng destination) async {
     if (_isFetchingRoute) return;
@@ -126,6 +128,32 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     );
   }
 
+  Widget _buildOrderError(Object error) {
+    final message = AppNotifications.translateToSpanish(error);
+    if (!identical(_lastOrderError, error)) {
+      _lastOrderError = error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppNotifications.show(
+          context,
+          'No se pudo cargar el seguimiento del pedido: $message',
+          type: AppMessageType.error,
+        );
+      });
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'No se pudo cargar el seguimiento del pedido:\n$message',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.secondary),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -146,6 +174,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             .stream(primaryKey: ['id'])
             .eq('id', widget.orderId),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return _buildOrderError(snapshot.error!);
+          }
           if (!snapshot.hasData || snapshot.data!.isEmpty) {
             return const Center(child: CircularProgressIndicator());
           }

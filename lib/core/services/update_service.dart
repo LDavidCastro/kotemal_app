@@ -24,59 +24,63 @@ class UpdateService {
   static const String _repoOwner = 'LDavidCastro';
   static const String _repoName = 'kotemal_app';
 
-  /// Revisa si existe una versión superior en GitHub Releases
+  /// Revisa si existe una versión superior en GitHub Releases.
+  ///
+  /// Lanza un error en español cuando la comprobación no puede completarse,
+  /// para que la interfaz no confunda un fallo de red con una versión al día.
   static Future<AppUpdateInfo> checkForUpdate() async {
-    final packageInfo = await PackageInfo.fromPlatform();
-    // Limpia el número de compilación (+1, +2) si viene adjunto
-    final currentVersion = packageInfo.version.split('+').first.trim();
-
     try {
-      final url = Uri.parse('https://api.github.com/repos/$_repoOwner/$_repoName/releases/latest');
+      final packageInfo = await PackageInfo.fromPlatform();
+      // Limpia el número de compilación (+1, +2) si viene adjunto.
+      final currentVersion = packageInfo.version.split('+').first.trim();
+      final url = Uri.parse(
+        'https://api.github.com/repos/$_repoOwner/$_repoName/releases/latest',
+      );
       final response = await http.get(url, headers: {
         'Accept': 'application/vnd.github.v3+json',
-      });
+      }).timeout(const Duration(seconds: 10));
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        
-        // Quita prefijos 'v', 'V' o build metadata
-        final tagName = (data['tag_name'] as String)
-            .replaceAll(RegExp(r'^[vV]'), '')
-            .split('+')
-            .first
-            .trim();
-
-        final body = data['body'] as String?;
-        final assets = data['assets'] as List?;
-
-        String? apkUrl;
-        if (assets != null && assets.isNotEmpty) {
-          final apkAsset = assets.firstWhere(
-            (a) => (a['name'] as String).endsWith('.apk'),
-            orElse: () => null,
-          );
-          if (apkAsset != null) {
-            apkUrl = apkAsset['browser_download_url'] as String;
-          }
-        }
-
-        final hasUpdate = _isVersionHigher(tagName, currentVersion);
-
-        return AppUpdateInfo(
-          hasUpdate: hasUpdate,
-          currentVersion: currentVersion,
-          latestVersion: tagName,
-          downloadUrl: apkUrl,
-          releaseNotes: body,
-        );
+      if (response.statusCode != 200) {
+        throw Exception('GitHub no pudo proporcionar la última versión.');
       }
-    } catch (_) {}
 
-    return AppUpdateInfo(
-      hasUpdate: false,
-      currentVersion: currentVersion,
-      latestVersion: currentVersion,
-    );
+      final data = jsonDecode(response.body);
+
+      // Quita prefijos 'v', 'V' o metadatos de compilación.
+      final tagName = (data['tag_name'] as String)
+          .replaceAll(RegExp(r'^[vV]'), '')
+          .split('+')
+          .first
+          .trim();
+
+      final body = data['body'] as String?;
+      final assets = data['assets'] as List?;
+
+      String? apkUrl;
+      if (assets != null && assets.isNotEmpty) {
+        final apkAsset = assets.firstWhere(
+          (a) => (a['name'] as String).endsWith('.apk'),
+          orElse: () => null,
+        );
+        if (apkAsset != null) {
+          apkUrl = apkAsset['browser_download_url'] as String;
+        }
+      }
+
+      final hasUpdate = _isVersionHigher(tagName, currentVersion);
+
+      return AppUpdateInfo(
+        hasUpdate: hasUpdate,
+        currentVersion: currentVersion,
+        latestVersion: tagName,
+        downloadUrl: apkUrl,
+        releaseNotes: body,
+      );
+    } catch (_) {
+      throw Exception(
+        'No se pudo comprobar si hay actualizaciones. Revisa tu conexión e inténtalo de nuevo.',
+      );
+    }
   }
 
   /// Descarga el APK e inicia el instalador del sistema
