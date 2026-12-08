@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/account_manager_service.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../../../core/widgets/app_update_card.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -61,8 +62,10 @@ class _AuthScreenState extends State<AuthScreen> {
     final password = _passwordController.text.trim();
 
     if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor completa correo y contraseña.')),
+      AppNotifications.show(
+        context,
+        'Por favor completa correo y contraseña.',
+        type: AppMessageType.warning,
       );
       return;
     }
@@ -87,14 +90,12 @@ class _AuthScreenState extends State<AuthScreen> {
 
           final role = profile?['role']?.toString().toLowerCase() ?? 'cliente';
           final name = profile?['full_name']?.toString() ?? email.split('@')[0];
-          final label = role == 'cliente' ? name : '$name (${role.toUpperCase()})';
+          final label = role == 'cliente'
+              ? name
+              : '$name (${role.toUpperCase()})';
 
           await AccountManagerService.saveAccount(
-            SavedAccount(
-              email: email,
-              password: password,
-              label: label,
-            ),
+            SavedAccount(email: email, password: password, label: label),
           );
         }
       } else {
@@ -134,8 +135,10 @@ class _AuthScreenState extends State<AuthScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+        AppNotifications.show(
+          context,
+          AppNotifications.translateToSpanish(e),
+          type: AppMessageType.error,
         );
       }
     } finally {
@@ -146,9 +149,8 @@ class _AuthScreenState extends State<AuthScreen> {
   Future<void> _openForgotPasswordDialog() async {
     final result = await showDialog<Map<String, String>>(
       context: context,
-      builder: (context) => _ForgotPasswordDialog(
-        initialEmail: _emailController.text.trim(),
-      ),
+      builder: (context) =>
+          _ForgotPasswordDialog(initialEmail: _emailController.text.trim()),
     );
 
     if (result == null || !mounted) return;
@@ -161,11 +163,10 @@ class _AuthScreenState extends State<AuthScreen> {
     await _loadSavedAccounts();
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Contraseña actualizada correctamente.'),
-          backgroundColor: Colors.green,
-        ),
+      AppNotifications.show(
+        context,
+        'Contraseña actualizada correctamente.',
+        type: AppMessageType.success,
       );
     }
   }
@@ -214,11 +215,19 @@ class _AuthScreenState extends State<AuthScreen> {
                       avatar: CircleAvatar(
                         backgroundColor: const Color(0xFFC25229),
                         child: Text(
-                          acc.label.isNotEmpty ? acc.label[0].toUpperCase() : 'U',
-                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          acc.label.isNotEmpty
+                              ? acc.label[0].toUpperCase()
+                              : 'U',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                      label: Text(acc.label, style: const TextStyle(color: Color(0xFF4B2618))),
+                      label: Text(
+                        acc.label,
+                        style: const TextStyle(color: Color(0xFF4B2618)),
+                      ),
                       backgroundColor: const Color(0xFFFAF6F1),
                       side: const BorderSide(color: Color(0xFFD5C8BC)),
                       onPressed: () => _selectSavedAccount(acc),
@@ -242,7 +251,11 @@ class _AuthScreenState extends State<AuthScreen> {
                   'assets/images/logo.png',
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) {
-                    return const Icon(Icons.stars_rounded, size: 60, color: Color(0xFFC25229));
+                    return const Icon(
+                      Icons.stars_rounded,
+                      size: 60,
+                      color: Color(0xFFC25229),
+                    );
                   },
                 ),
               ),
@@ -266,7 +279,10 @@ class _AuthScreenState extends State<AuthScreen> {
                 decoration: InputDecoration(
                   labelText: 'Nombre completo',
                   labelStyle: const TextStyle(color: Color(0xFF4B2618)),
-                  prefixIcon: const Icon(Icons.person, color: Color(0xFF4B2618)),
+                  prefixIcon: const Icon(
+                    Icons.person,
+                    color: Color(0xFF4B2618),
+                  ),
                   border: const OutlineInputBorder(),
                   enabledBorder: const OutlineInputBorder(
                     borderSide: BorderSide(color: Color(0xFFD5C8BC)),
@@ -330,7 +346,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     _obscurePassword ? Icons.visibility_off : Icons.visibility,
                     color: const Color(0xFF4B2618),
                   ),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
                 border: const OutlineInputBorder(),
                 enabledBorder: const OutlineInputBorder(
@@ -367,7 +384,8 @@ class _AuthScreenState extends State<AuthScreen> {
               activeColor: const Color(0xFFC25229),
               checkColor: Colors.white,
               controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (val) => setState(() => _rememberAccount = val ?? true),
+              onChanged: (val) =>
+                  setState(() => _rememberAccount = val ?? true),
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -467,7 +485,13 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
         _step = 2;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = 'Error: $e');
+      if (mounted) {
+        AppNotifications.show(
+          context,
+          AppNotifications.translateToSpanish(e),
+          type: AppMessageType.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -482,7 +506,9 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       return;
     }
     if (newPassword.length < 6) {
-      setState(() => _error = 'La contraseña debe tener al menos 6 caracteres.');
+      setState(
+        () => _error = 'La contraseña debe tener al menos 6 caracteres.',
+      );
       return;
     }
 
@@ -503,12 +529,15 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
       await AccountManagerService.updatePassword(_sentEmail, newPassword);
 
       if (!mounted) return;
-      Navigator.pop(context, {
-        'email': _sentEmail,
-        'password': newPassword,
-      });
+      Navigator.pop(context, {'email': _sentEmail, 'password': newPassword});
     } catch (e) {
-      if (mounted) setState(() => _error = 'Error: $e');
+      if (mounted) {
+        AppNotifications.show(
+          context,
+          AppNotifications.translateToSpanish(e),
+          type: AppMessageType.error,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -591,9 +620,8 @@ class _ForgotPasswordDialogState extends State<_ForgotPasswordDialog> {
                           : Icons.visibility,
                       color: const Color(0xFF4B2618),
                     ),
-                    onPressed: () => setState(
-                      () => _obscurePassword = !_obscurePassword,
-                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
                   ),
                   border: const OutlineInputBorder(),
                   enabledBorder: const OutlineInputBorder(

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../core/utils/app_notifications.dart';
 import '../data/menu_provider.dart';
 import '../domain/product.dart';
 import '../../admin/presentation/admin_hub_screen.dart';
@@ -46,6 +47,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   SharedPreferences? _announcementPreferences;
   int? _dismissedAnnouncementId;
   bool _secondaryDataEnabled = false;
+  Object? _lastMenuError;
   late final Stream<List<Map<String, dynamic>>> _announcementsStream = _supabase
       .from('announcements')
       .stream(primaryKey: ['id'])
@@ -914,7 +916,23 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                     child: menuAsync.when(
                       loading: () =>
                           const Center(child: CircularProgressIndicator()),
-                      error: (err, stack) => Center(child: Text('Error: $err')),
+                      error: (err, stack) {
+                        final message = AppNotifications.translateToSpanish(
+                          err,
+                        );
+                        if (!identical(_lastMenuError, err)) {
+                          _lastMenuError = err;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted) return;
+                            AppNotifications.show(
+                              context,
+                              message,
+                              type: AppMessageType.error,
+                            );
+                          });
+                        }
+                        return Center(child: Text(message));
+                      },
                       data: (products) {
                         final isGlobalSearch = _searchQuery.trim().isNotEmpty;
                         final searchResults = isGlobalSearch
@@ -1818,10 +1836,10 @@ class _ProductListState extends ConsumerState<_ProductList> {
 
   Future<void> _handleProductTap(Product item, {GlobalKey? imageKey}) async {
     if (!item.isAvailable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Este producto está agotado temporalmente.'),
-        ),
+      AppNotifications.show(
+        context,
+        'Este producto está agotado temporalmente.',
+        type: AppMessageType.warning,
       );
       return;
     }
@@ -1875,12 +1893,11 @@ class _ProductListState extends ConsumerState<_ProductList> {
       });
     }
 
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${result.quantity}x ${item.name} agregado al carrito.'),
-        duration: const Duration(seconds: 1),
-      ),
+    AppNotifications.show(
+      context,
+      '${result.quantity}x ${item.name} agregado al carrito.',
+      type: AppMessageType.success,
+      duration: const Duration(seconds: 1),
     );
   }
 
@@ -1918,10 +1935,10 @@ class _ProductListState extends ConsumerState<_ProductList> {
               }
 
               if (linkedProduct == null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Este producto no está disponible.'),
-                  ),
+                AppNotifications.show(
+                  context,
+                  'Este producto no está disponible.',
+                  type: AppMessageType.warning,
                 );
                 return;
               }
