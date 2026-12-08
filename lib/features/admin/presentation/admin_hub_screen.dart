@@ -27,6 +27,7 @@ class AdminHubScreen extends StatefulWidget {
   final bool canViewUsers;
   final bool canViewAnalytics;
   final bool canManageMenu;
+  final List<String> allowedModules;
 
   const AdminHubScreen({
     super.key,
@@ -38,6 +39,7 @@ class AdminHubScreen extends StatefulWidget {
     required this.canViewUsers,
     required this.canViewAnalytics,
     required this.canManageMenu,
+    this.allowedModules = const [],
   });
 
   @override
@@ -180,7 +182,9 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
             MaterialPageRoute(builder: (_) => const AnalyticsScreen()),
           ),
         ),
-      if (widget.canManageMenu || widget.isAdmin)
+      if (widget.canManageMenu ||
+          widget.isAdmin ||
+          widget.allowedModules.contains('costos'))
         _HubOption(
           title: 'Costos y Recetas',
           description:
@@ -204,7 +208,10 @@ class _AdminHubScreenState extends State<AdminHubScreen> {
             MaterialPageRoute(builder: (_) => const ProductEditScreen()),
           ),
         ),
-      if (widget.canManageMenu)
+      if (widget.canManageMenu ||
+          widget.isAdmin ||
+          widget.allowedModules.contains('promociones') ||
+          widget.allowedModules.contains('redes_sociales'))
         _HubOption(
           title: 'Promociones y Redes Sociales',
           description:

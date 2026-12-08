@@ -696,7 +696,10 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         canViewExpenses ||
         canViewUsers ||
         canViewAnalytics ||
-        canManageMenu;
+        canManageMenu ||
+        modules.contains('costos') ||
+        modules.contains('promociones') ||
+        modules.contains('redes_sociales');
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isCompact = screenWidth < 400;
 
@@ -769,6 +772,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                           canViewUsers: canViewUsers,
                           canViewAnalytics: canViewAnalytics,
                           canManageMenu: canManageMenu,
+                          allowedModules: modules,
                         ),
                       ),
                     );

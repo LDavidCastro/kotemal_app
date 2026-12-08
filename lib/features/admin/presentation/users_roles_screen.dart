@@ -29,6 +29,9 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
     'usuarios',
     'estadisticas',
     'menu',
+    'costos',
+    'promociones',
+    'redes_sociales',
   ];
 
   static const Map<String, String> _moduleLabels = {
@@ -39,6 +42,9 @@ class _UsersRolesScreenState extends State<UsersRolesScreen> {
     'usuarios': 'Usuarios y Permisos',
     'estadisticas': 'Estadísticas y Análisis',
     'menu': 'Gestión de Menú',
+    'costos': 'Costos y Recetas',
+    'promociones': 'Promociones',
+    'redes_sociales': 'Redes Sociales',
   };
 
   List<String> _parseModules(dynamic value) {
