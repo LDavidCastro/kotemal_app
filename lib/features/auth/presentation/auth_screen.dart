@@ -53,6 +53,8 @@ class _AuthScreenState extends State<AuthScreen> {
       _passwordController.text = account.password;
       _isLogin = true;
     });
+    // En Web no se guarda la contraseña: solo se autocompleta el correo.
+    if (account.password.isEmpty) return;
     // Inicia sesión automáticamente con la cuenta seleccionada
     _submit();
   }
