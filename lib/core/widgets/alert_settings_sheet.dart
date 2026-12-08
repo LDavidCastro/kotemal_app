@@ -180,68 +180,72 @@ class AlertSettingsSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.grey.shade300),
                       ),
-                      child: service.availableRingtones.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'No se detectaron tonos en el dispositivo.',
-                              ),
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              itemCount: service.availableRingtones.length,
-                              separatorBuilder: (_, _) => Divider(
-                                height: 1,
-                                color: Colors.grey.shade200,
-                              ),
-                              itemBuilder: (context, i) {
-                                final tone = service.availableRingtones[i];
-                                final uri = tone['uri'];
-                                final title = tone['title'] ?? 'Tono';
-                                final isSelected =
-                                    (service.selectedRingtoneUri == uri &&
-                                            (uri != null && uri.isNotEmpty)) ||
-                                        (service.selectedRingtoneTitle ==
-                                            title);
+                      child: Material(
+                        color: Colors.transparent,
+                        child: service.availableRingtones.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No se detectaron tonos en el dispositivo.',
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                itemCount: service.availableRingtones.length,
+                                separatorBuilder: (_, _) => Divider(
+                                  height: 1,
+                                  color: Colors.grey.shade200,
+                                ),
+                                itemBuilder: (context, i) {
+                                  final tone = service.availableRingtones[i];
+                                  final uri = tone['uri'];
+                                  final title = tone['title'] ?? 'Tono';
+                                  final isSelected =
+                                      (service.selectedRingtoneUri == uri &&
+                                          (uri != null && uri.isNotEmpty)) ||
+                                      (service.selectedRingtoneTitle == title);
 
-                                return ListTile(
-                                  dense: true,
-                                  visualDensity: VisualDensity.compact,
-                                  leading: Icon(
-                                    isSelected
-                                        ? Icons.volume_up
-                                        : Icons.music_note,
-                                    color: isSelected
-                                        ? Colors.deepOrange
-                                        : Colors.grey.shade600,
-                                    size: 20,
-                                  ),
-                                  title: Text(
-                                    title,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
+                                  return ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    leading: Icon(
+                                      isSelected
+                                          ? Icons.volume_up
+                                          : Icons.music_note,
                                       color: isSelected
-                                          ? Colors.deepOrange.shade900
-                                          : Colors.black87,
+                                          ? Colors.deepOrange
+                                          : Colors.grey.shade600,
+                                      size: 20,
                                     ),
-                                  ),
-                                  trailing: isSelected
-                                      ? const Icon(
-                                          Icons.check_circle,
-                                          color: Colors.deepOrange,
-                                          size: 20,
-                                        )
-                                      : Icon(
-                                          Icons.play_circle_outline,
-                                          color: Colors.grey.shade500,
-                                          size: 20,
-                                        ),
-                                  onTap: () => service.previewRingtone(uri),
-                                );
-                              },
-                            ),
+                                    title: Text(
+                                      title,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: isSelected
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                        color: isSelected
+                                            ? Colors.deepOrange.shade900
+                                            : Colors.black87,
+                                      ),
+                                    ),
+                                    trailing: isSelected
+                                        ? const Icon(
+                                            Icons.check_circle,
+                                            color: Colors.deepOrange,
+                                            size: 20,
+                                          )
+                                        : Icon(
+                                            Icons.play_circle_outline,
+                                            color: Colors.grey.shade500,
+                                            size: 20,
+                                          ),
+                                    onTap: () => service.previewRingtone(uri),
+                                  );
+                                },
+                              ),
+                      ),
                     ),
 
                     const SizedBox(height: 18),
@@ -290,72 +294,78 @@ class AlertSettingsSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.grey.shade300),
                       ),
-                      child: service.availableVoices.isEmpty
-                          ? const Center(
-                              child: Text(
-                                'No se detectaron voces en español.',
-                              ),
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              itemCount: service.availableVoices.length,
-                              separatorBuilder: (_, _) => Divider(
-                                height: 1,
-                                color: Colors.grey.shade200,
-                              ),
-                              itemBuilder: (context, i) {
-                                final voice = service.availableVoices[i];
-                                final name = voice['name'] ?? '';
-                                final label = voice['label'] ?? name;
-                                final isSelected = name.toLowerCase() ==
-                                    service.selectedVoiceName?.toLowerCase();
+                      child: Material(
+                        color: Colors.transparent,
+                        child: service.availableVoices.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No se detectaron voces en español.',
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                itemCount: service.availableVoices.length,
+                                separatorBuilder: (_, _) => Divider(
+                                  height: 1,
+                                  color: Colors.grey.shade200,
+                                ),
+                                itemBuilder: (context, i) {
+                                  final voice = service.availableVoices[i];
+                                  final name = voice['name'] ?? '';
+                                  final label = voice['label'] ?? name;
+                                  final isSelected =
+                                      name.toLowerCase() ==
+                                      service.selectedVoiceName?.toLowerCase();
 
-                                return ListTile(
-                                  dense: true,
-                                  visualDensity: VisualDensity.compact,
-                                  leading: Icon(
-                                    isSelected
-                                        ? Icons.record_voice_over
-                                        : Icons.mic_none,
-                                    color: isSelected
-                                        ? Colors.deepOrange
-                                        : Colors.grey.shade600,
-                                    size: 20,
-                                  ),
-                                  title: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: isSelected
-                                          ? FontWeight.bold
-                                          : FontWeight.normal,
+                                  return ListTile(
+                                    dense: true,
+                                    visualDensity: VisualDensity.compact,
+                                    leading: Icon(
+                                      isSelected
+                                          ? Icons.record_voice_over
+                                          : Icons.mic_none,
                                       color: isSelected
-                                          ? Colors.deepOrange.shade900
-                                          : Colors.black87,
+                                          ? Colors.deepOrange
+                                          : Colors.grey.shade600,
+                                      size: 20,
                                     ),
-                                  ),
-                                  subtitle: Text(
-                                    name,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.grey.shade600,
+                                    title: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: isSelected
+                                            ? FontWeight.bold
+                                            : FontWeight.normal,
+                                        color: isSelected
+                                            ? Colors.deepOrange.shade900
+                                            : Colors.black87,
+                                      ),
                                     ),
-                                  ),
-                                  trailing: isSelected
-                                      ? const Icon(
-                                          Icons.check_circle,
-                                          color: Colors.deepOrange,
-                                          size: 20,
-                                        )
-                                      : Icon(
-                                          Icons.play_circle_outline,
-                                          color: Colors.grey.shade500,
-                                          size: 20,
-                                        ),
-                                  onTap: () => service.previewVoice(voice),
-                                );
-                              },
-                            ),
+                                    subtitle: Text(
+                                      name,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey.shade600,
+                                      ),
+                                    ),
+                                    trailing: isSelected
+                                        ? const Icon(
+                                            Icons.check_circle,
+                                            color: Colors.deepOrange,
+                                            size: 20,
+                                          )
+                                        : Icon(
+                                            Icons.play_circle_outline,
+                                            color: Colors.grey.shade500,
+                                            size: 20,
+                                          ),
+                                    onTap: () => service.previewVoice(voice),
+                                  );
+                                },
+                              ),
+                      ),
                     ),
                   ],
                 ),
@@ -468,10 +478,7 @@ class _ModeOption extends StatelessWidget {
                   ),
                   Text(
                     subtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey.shade600,
-                    ),
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                   ),
                 ],
               ),

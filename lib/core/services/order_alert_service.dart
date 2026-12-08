@@ -1,3 +1,4 @@
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -8,14 +9,22 @@ class OrderAlertService extends ChangeNotifier {
 
   static final OrderAlertService instance = OrderAlertService._();
 
-  static const MethodChannel _ringtoneChannel =
-      MethodChannel('kotemal/ringtones');
+  static const MethodChannel _ringtoneChannel = MethodChannel(
+    'kotemal/ringtones',
+  );
 
   static const _soundEnabledKey = 'cocina_sound_enabled';
   static const _alertModeKey = 'cocina_alert_mode';
   static const _ringtoneUriKey = 'cocina_ringtone_uri';
   static const _ringtoneTitleKey = 'cocina_ringtone_title';
   static const _voiceNameKey = 'cocina_voice_name';
+
+  static const builtInSounds = <Map<String, String>>[
+    {'title': 'Timbre 1', 'uri': 'asset:sounds/timbre1.mp3'},
+    {'title': 'Timbre 2', 'uri': 'asset:sounds/timbre2.mp3'},
+    {'title': 'Timbre 3', 'uri': 'asset:sounds/timbre3.mp3'},
+    {'title': 'Timbre 4', 'uri': 'asset:sounds/timbre4.mp3'},
+  ];
 
   static const _priorityVoices = [
     'es-us-x-esd-local',
@@ -25,6 +34,7 @@ class OrderAlertService extends ChangeNotifier {
   ];
 
   final FlutterTts _flutterTts = FlutterTts();
+  final AudioPlayer _audioPlayer = AudioPlayer();
 
   bool _initialized = false;
   Future<void>? _initFuture;
@@ -57,7 +67,7 @@ class OrderAlertService extends ChangeNotifier {
   Future<void> _init() async {
     try {
       await _loadAlertPreferences();
-      await _flutterTts.setSpeechRate(0.5);
+      await _flutterTts.setSpeechRate(kIsWeb ? 1.0 : 0.55);
       await _flutterTts.setVolume(1.0);
 
       await _loadRingtones();
@@ -85,27 +95,29 @@ class OrderAlertService extends ChangeNotifier {
   }
 
   Future<void> _loadRingtones() async {
+    const defaultTone = {'title': 'Predeterminado', 'uri': ''};
+
+    if (kIsWeb) {
+      _availableRingtones = [defaultTone, ...builtInSounds];
+      return;
+    }
+
     try {
       final tones = await _ringtoneChannel
           .invokeListMethod<Map<dynamic, dynamic>>('getNotificationRingtones');
-      if (tones != null && tones.isNotEmpty) {
-        final mapped = tones.map((t) => {
-              'title': (t['title'] ?? '').toString(),
-              'uri': (t['uri'] ?? '').toString(),
-            }).toList();
-        _availableRingtones = [
-          {'title': 'Predeterminado', 'uri': ''},
-          ...mapped,
-        ];
-      } else {
-        _availableRingtones = [
-          {'title': 'Predeterminado', 'uri': ''},
-        ];
-      }
+      final mapped =
+          tones
+              ?.map(
+                (t) => {
+                  'title': (t['title'] ?? '').toString(),
+                  'uri': (t['uri'] ?? '').toString(),
+                },
+              )
+              .toList() ??
+          [];
+      _availableRingtones = [defaultTone, ...builtInSounds, ...mapped];
     } catch (_) {
-      _availableRingtones = [
-        {'title': 'Predeterminado', 'uri': ''},
-      ];
+      _availableRingtones = [defaultTone, ...builtInSounds];
     }
   }
 
@@ -180,7 +192,8 @@ class OrderAlertService extends ChangeNotifier {
   }
 
   Future<void> _applySelectedVoice() async {
-    final voice = _findSelectedVoice() ??
+    final voice =
+        _findSelectedVoice() ??
         (_availableVoices.isNotEmpty ? _availableVoices.first : null);
     if (voice == null) return;
     _selectedVoiceName = voice['name'];
@@ -213,8 +226,8 @@ class OrderAlertService extends ChangeNotifier {
     final typeSuffix = isNetwork
         ? ' (Red)'
         : isLocal
-            ? ' (Local)'
-            : '';
+        ? ' (Local)'
+        : '';
 
     final loc = locale.toLowerCase();
     String country = 'Español';
@@ -277,17 +290,33 @@ class OrderAlertService extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Future<void> _playRingtone(String? uri) async {
+    try {
+      if (uri != null && uri.startsWith('asset:')) {
+        await _audioPlayer.stop();
+        await _audioPlayer.play(AssetSource(uri.replaceFirst('asset:', '')));
+        return;
+      }
+
+      if (kIsWeb && (uri == null || uri.isEmpty)) {
+        await _audioPlayer.stop();
+        await _audioPlayer.play(AssetSource('sounds/timbre1.mp3'));
+        return;
+      }
+
+      await _ringtoneChannel.invokeMethod('playRingtone', {'uri': uri});
+    } catch (_) {
+      await SystemSound.play(SystemSoundType.alert);
+    }
+  }
+
   Future<void> previewRingtone(String? uri) async {
     final tone = _availableRingtones.firstWhere(
       (t) => (t['uri'] ?? '') == (uri ?? ''),
       orElse: () => {'title': 'Predeterminado', 'uri': uri ?? ''},
     );
     await setRingtone(uri, tone['title'] ?? 'Predeterminado');
-    try {
-      await _ringtoneChannel.invokeMethod('playRingtone', {'uri': uri});
-    } catch (_) {
-      await SystemSound.play(SystemSoundType.alert);
-    }
+    await _playRingtone(uri);
   }
 
   Future<void> previewVoice(Map<String, String> voice) async {
@@ -300,6 +329,7 @@ class OrderAlertService extends ChangeNotifier {
         'name': name,
         'locale': voice['locale'] ?? 'es-US',
       });
+      await _flutterTts.setSpeechRate(kIsWeb ? 1.0 : 0.55);
       await _flutterTts.speak('Nuevo pedido recibido en cocina');
     } catch (_) {}
   }
@@ -314,13 +344,7 @@ class OrderAlertService extends ChangeNotifier {
     final speak = _alertMode == 'voz' || _alertMode == 'ambos';
 
     if (playTone) {
-      try {
-        await _ringtoneChannel.invokeMethod('playRingtone', {
-          'uri': _selectedRingtoneUri,
-        });
-      } catch (_) {
-        await SystemSound.play(SystemSoundType.alert);
-      }
+      await _playRingtone(_selectedRingtoneUri);
     }
 
     if (speak) {
@@ -330,6 +354,7 @@ class OrderAlertService extends ChangeNotifier {
       try {
         await _flutterTts.stop();
         await _applySelectedVoice();
+        await _flutterTts.setSpeechRate(kIsWeb ? 1.0 : 0.55);
         await _flutterTts.speak(message);
       } catch (_) {}
     }
@@ -347,8 +372,9 @@ class OrderAlertService extends ChangeNotifier {
 
   Future<void> announceKitchenOrder(Map<String, dynamic> order) async {
     final rawCustomerName = (order['customer_name'] ?? '').toString().trim();
-    final customerName =
-        rawCustomerName.isEmpty ? 'cliente sin nombre' : rawCustomerName;
+    final customerName = rawCustomerName.isEmpty
+        ? 'cliente sin nombre'
+        : rawCustomerName;
 
     final message =
         'Nuevo pedido, orden ${order['id']}, '
