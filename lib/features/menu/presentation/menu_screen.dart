@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/app_notifications.dart';
@@ -26,6 +27,8 @@ import '../../../core/services/order_background_monitor.dart';
 import '../../../core/services/store_hours_service.dart';
 import '../../../core/utils/formatters.dart';
 import '../../orders/presentation/order_tracking_screen.dart';
+
+enum _ContactAction { call, whatsapp }
 
 class MenuScreen extends ConsumerStatefulWidget {
   const MenuScreen({super.key});
@@ -664,6 +667,124 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     ref.invalidate(userPointsProvider);
   }
 
+  Future<void> _openContact() async {
+    String phone;
+    try {
+      final response = await Supabase.instance.client
+          .from('store_settings')
+          .select('business_phone')
+          .eq('id', 1)
+          .maybeSingle();
+      phone = response?['business_phone']?.toString().trim() ?? '';
+    } catch (error) {
+      if (!mounted) return;
+      AppNotifications.show(
+        context,
+        'No se pudo consultar el teléfono del local: '
+        '${AppNotifications.translateToSpanish(error)}',
+        type: AppMessageType.error,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.isEmpty) {
+      AppNotifications.show(
+        context,
+        'El teléfono del local aún no está configurado',
+        type: AppMessageType.warning,
+      );
+      return;
+    }
+
+    final action = await showModalBottomSheet<_ContactAction>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.phone_in_talk,
+                    color: Color(0xFF25D366),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Contactar al local',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          phone,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.call, color: AppColors.secondary),
+              title: const Text('Llamar'),
+              subtitle: Text(phone),
+              onTap: () => Navigator.pop(sheetContext, _ContactAction.call),
+            ),
+            ListTile(
+              leading: const Icon(Icons.chat, color: Color(0xFF25D366)),
+              title: const Text('WhatsApp'),
+              subtitle: Text(
+                'Abrir chat con ${StoreHoursService.normalizeWhatsAppPhone(digits) ?? digits}',
+              ),
+              onTap: () =>
+                  Navigator.pop(sheetContext, _ContactAction.whatsapp),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+
+    final uri = switch (action) {
+      _ContactAction.call => Uri.parse('tel:$digits'),
+      _ContactAction.whatsapp => Uri.parse(
+        'https://wa.me/${StoreHoursService.normalizeWhatsAppPhone(digits) ?? digits}'
+        '?text=${Uri.encodeComponent("Hola, quisiera hacer una consulta sobre K'OTEMAL.")}',
+      ),
+    };
+
+    bool launched;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      launched = false;
+    }
+    if (!mounted) return;
+    if (!launched) {
+      AppNotifications.show(
+        context,
+        'No se pudo abrir la aplicación de llamadas o WhatsApp.',
+        type: AppMessageType.error,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final menuAsync = ref.watch(menuListProvider);
@@ -794,6 +915,12 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
                 ),
               ),
 
+            IconButton(
+              icon: const Icon(Icons.phone_in_talk_outlined),
+              color: const Color(0xFF25D366),
+              tooltip: 'Contactar al local',
+              onPressed: _openContact,
+            ),
             IconButton(
               icon: const Icon(Icons.person_outline),
               tooltip: currentUser != null ? 'Mi Perfil' : 'Iniciar Sesión',

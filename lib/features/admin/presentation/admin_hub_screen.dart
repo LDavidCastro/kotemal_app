@@ -450,6 +450,25 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
     });
   }
 
+  Future<void> _editBusinessPhone() async {
+    final status = _status;
+    if (status == null || _isSaving) return;
+
+    final updatedSettings = await showDialog<StoreHoursSettings>(
+      context: context,
+      builder: (_) => _BusinessPhoneAdminDialog(settings: status.settings),
+    );
+    if (updatedSettings == null || !mounted) return;
+    setState(() {
+      _status = StoreHoursService.evaluate(updatedSettings, DateTime.now());
+    });
+    AppNotifications.show(
+      context,
+      'Teléfono del local actualizado ✓',
+      type: AppMessageType.success,
+    );
+  }
+
   String _reportPhonesSummary(StoreHoursSettings settings) {
     final phones = [
       if (settings.reportPhone1.isNotEmpty)
@@ -600,6 +619,22 @@ class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _isSaving ? null : _editReportPhones,
               ),
+              const Divider(height: 24),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.store_mall_directory_outlined,
+                  color: Color(0xFF25D366),
+                ),
+                title: const Text('Teléfono / WhatsApp del Local'),
+                subtitle: Text(
+                  status.settings.businessPhone.isEmpty
+                      ? 'Sin configurar'
+                      : status.settings.businessPhone,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _isSaving ? null : _editBusinessPhone,
+              ),
               if (_isSaving) ...[
                 const SizedBox(height: 12),
                 const LinearProgressIndicator(minHeight: 3),
@@ -726,6 +761,118 @@ class _ReportPhonesAdminDialogState extends State<_ReportPhonesAdminDialog> {
         ),
         ElevatedButton.icon(
           onPressed: _saving ? null : _save,
+          icon: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined),
+          label: Text(_saving ? 'Guardando...' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BusinessPhoneAdminDialog extends StatefulWidget {
+  const _BusinessPhoneAdminDialog({required this.settings});
+
+  final StoreHoursSettings settings;
+
+  @override
+  State<_BusinessPhoneAdminDialog> createState() =>
+      _BusinessPhoneAdminDialogState();
+}
+
+class _BusinessPhoneAdminDialogState extends State<_BusinessPhoneAdminDialog> {
+  late final _phoneController = TextEditingController(
+    text: widget.settings.businessPhone,
+  );
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _phoneController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save({bool clear = false}) async {
+    final phone = clear ? '' : _phoneController.text.trim();
+    if (!StoreHoursService.isValidBusinessPhone(phone)) {
+      setState(
+        () => _error =
+            'Ingresa un número con al menos 8 dígitos o déjalo vacío.',
+      );
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await StoreHoursService().updateBusinessPhone(phone);
+      if (!mounted) return;
+      Navigator.pop(context, widget.settings.copyWith(businessPhone: phone));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error =
+            'No se pudo guardar el teléfono: ${AppNotifications.translateToSpanish(error)}';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Teléfono / WhatsApp del Local'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _phoneController,
+              enabled: !_saving,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Número del local',
+                hintText: 'Ej. 55551234',
+                prefixIcon: Icon(Icons.phone_in_talk_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Este número se usará en el botón de contacto del menú. '
+              'Para Guatemala, si tiene 8 dígitos se agregará automáticamente '
+              'el prefijo 502 al abrir WhatsApp.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Colors.red.shade700, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => _save(clear: true),
+          style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+          child: const Text('Limpiar/Quitar'),
+        ),
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        ElevatedButton.icon(
+          onPressed: _saving ? null : () => _save(),
           icon: _saving
               ? const SizedBox(
                   width: 16,

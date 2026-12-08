@@ -21,6 +21,7 @@ class StoreHoursSettings {
   final String manualOverride;
   final String reportPhone1;
   final String reportPhone2;
+  final String businessPhone;
 
   const StoreHoursSettings({
     this.openHour = defaultOpenHour,
@@ -30,6 +31,7 @@ class StoreHoursSettings {
     this.manualOverride = 'auto',
     this.reportPhone1 = '',
     this.reportPhone2 = '',
+    this.businessPhone = '',
   });
 
   StoreHoursSettings copyWith({
@@ -40,6 +42,7 @@ class StoreHoursSettings {
     String? manualOverride,
     String? reportPhone1,
     String? reportPhone2,
+    String? businessPhone,
   }) {
     return StoreHoursSettings(
       openHour: openHour ?? this.openHour,
@@ -49,6 +52,7 @@ class StoreHoursSettings {
       manualOverride: manualOverride ?? this.manualOverride,
       reportPhone1: reportPhone1 ?? this.reportPhone1,
       reportPhone2: reportPhone2 ?? this.reportPhone2,
+      businessPhone: businessPhone ?? this.businessPhone,
     );
   }
 
@@ -85,6 +89,7 @@ class StoreHoursSettings {
       },
       reportPhone1: map['report_phone_1']?.toString().trim() ?? '',
       reportPhone2: map['report_phone_2']?.toString().trim() ?? '',
+      businessPhone: map['business_phone']?.toString().trim() ?? '',
     );
   }
 
@@ -248,7 +253,7 @@ class StoreHoursService {
           .from('store_settings')
           .select(
             'open_hour, open_minute, close_hour, close_minute, manual_override, '
-            'report_phone_1, report_phone_2',
+            'report_phone_1, report_phone_2, business_phone',
           )
           .eq('id', 1)
           .maybeSingle();
@@ -269,10 +274,44 @@ class StoreHoursService {
     return digits.length == 8 ? '502$digits' : digits;
   }
 
+  /// El teléfono del local puede quedar vacío para desactivar el contacto,
+  /// pero si tiene valor debe contener al menos 8 dígitos.
+  static bool isValidBusinessPhone(String? phone) {
+    final digits = phone?.replaceAll(RegExp(r'\D'), '') ?? '';
+    return digits.isEmpty || digits.length >= 8;
+  }
+
+  Future<void> updateBusinessPhone(String? phone) async {
+    final trimmed = phone?.trim() ?? '';
+    if (!isValidBusinessPhone(trimmed)) {
+      throw ArgumentError.value(
+        phone,
+        'phone',
+        'El teléfono debe tener al menos 8 dígitos o quedar vacío.',
+      );
+    }
+
+    await _ensureAdmin(
+      'Solo un administrador puede modificar el teléfono del local.',
+    );
+    await _updateSettings({'business_phone': trimmed});
+  }
+
   Future<void> updateReportPhones({
     required String reportPhone1,
     required String reportPhone2,
   }) async {
+    await _ensureAdmin(
+      'Solo un administrador puede modificar los números de reporte.',
+    );
+
+    await _updateSettings({
+      'report_phone_1': reportPhone1.trim(),
+      'report_phone_2': reportPhone2.trim(),
+    });
+  }
+
+  Future<void> _ensureAdmin(String message) async {
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) {
@@ -285,15 +324,8 @@ class StoreHoursService {
         .eq('id', user.id)
         .maybeSingle();
     if (profile?['role']?.toString() != 'admin') {
-      throw StateError(
-        'Solo un administrador puede modificar los números de reporte.',
-      );
+      throw StateError(message);
     }
-
-    await _updateSettings({
-      'report_phone_1': reportPhone1.trim(),
-      'report_phone_2': reportPhone2.trim(),
-    });
   }
 
   Future<void> updateManualOverride(String manualOverride) async {
