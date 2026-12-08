@@ -36,7 +36,9 @@ class MenuScreen extends ConsumerStatefulWidget {
 class _MenuScreenState extends ConsumerState<MenuScreen> {
   final _supabase = Supabase.instance.client;
   final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
   final _cartButtonKey = GlobalKey();
+  bool _isSearching = false;
   String _searchQuery = '';
   String _userRole = 'cliente';
   List<String> _allowedModules = const [];
@@ -70,6 +72,7 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -90,14 +93,32 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
     }).toList();
   }
 
+  void _openSearch() {
+    setState(() => _isSearching = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isSearching) _searchFocusNode.requestFocus();
+    });
+  }
+
   void _clearSearch() {
     _searchController.clear();
     setState(() => _searchQuery = '');
+    _searchFocusNode.requestFocus();
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    _searchFocusNode.unfocus();
+    setState(() {
+      _searchQuery = '';
+      _isSearching = false;
+    });
   }
 
   Widget _buildSearchField() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      key: const ValueKey('global_search_field'),
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.white,
@@ -113,24 +134,17 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
         ),
         child: TextField(
           controller: _searchController,
+          focusNode: _searchFocusNode,
+          autofocus: true,
           onChanged: (value) => setState(() => _searchQuery = value),
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: 'Buscar en todo el menú…',
-            prefixIcon: const Icon(
-              Icons.search_rounded,
-              color: AppColors.secondary,
-            ),
-            suffixIcon: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              child: _searchQuery.isEmpty
-                  ? const SizedBox.shrink(key: ValueKey('empty_search'))
-                  : IconButton(
-                      key: const ValueKey('clear_search'),
-                      tooltip: 'Limpiar búsqueda',
-                      onPressed: _clearSearch,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
+            hintText: 'Buscar en todo el menú...',
+            prefixIcon: const Icon(Icons.search, color: AppColors.secondary),
+            suffixIcon: IconButton(
+              tooltip: 'Cerrar búsqueda',
+              onPressed: _closeSearch,
+              icon: const Icon(Icons.close),
             ),
             border: InputBorder.none,
             contentPadding: const EdgeInsets.symmetric(
@@ -794,28 +808,73 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
               },
             ),
           ],
-          bottom: TabBar(
-            isScrollable: true,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            labelPadding: const EdgeInsets.symmetric(horizontal: 18),
-            indicator: BoxDecoration(
-              color: Colors.deepOrange.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: Colors.deepOrange.withValues(alpha: 0.24),
-              ),
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(72),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: _isSearching
+                  ? _buildSearchField()
+                  : Row(
+                      key: const ValueKey('menu_tabs'),
+                      children: [
+                        Expanded(
+                          child: TabBar(
+                            isScrollable: true,
+                            padding: const EdgeInsets.only(left: 8),
+                            labelPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                            ),
+                            indicator: BoxDecoration(
+                              color: Colors.deepOrange.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: Colors.deepOrange.withValues(
+                                  alpha: 0.24,
+                                ),
+                              ),
+                            ),
+                            indicatorSize: TabBarIndicatorSize.tab,
+                            dividerColor: Colors.transparent,
+                            splashBorderRadius: BorderRadius.circular(24),
+                            labelColor: Colors.deepOrange.shade800,
+                            unselectedLabelColor: AppColors.textSecondary,
+                            labelStyle: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                            ),
+                            tabs: const [
+                              Tab(
+                                icon: Icon(Icons.lunch_dining),
+                                text: 'Comidas',
+                              ),
+                              Tab(
+                                icon: Icon(Icons.local_cafe),
+                                text: 'Bebidas',
+                              ),
+                              Tab(icon: Icon(Icons.cake), text: 'Postres'),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, right: 12),
+                          child: IconButton(
+                            onPressed: _openSearch,
+                            tooltip: 'Buscar en todo el menú',
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.7,
+                              ),
+                              foregroundColor: AppColors.secondary,
+                              fixedSize: const Size(40, 40),
+                              padding: EdgeInsets.zero,
+                            ),
+                            icon: const Icon(Icons.search, size: 21),
+                          ),
+                        ),
+                      ],
+                    ),
             ),
-            indicatorSize: TabBarIndicatorSize.tab,
-            dividerColor: Colors.transparent,
-            splashBorderRadius: BorderRadius.circular(24),
-            labelColor: Colors.deepOrange.shade800,
-            unselectedLabelColor: AppColors.textSecondary,
-            labelStyle: const TextStyle(fontWeight: FontWeight.w700),
-            tabs: const [
-              Tab(icon: Icon(Icons.lunch_dining), text: 'Comidas'),
-              Tab(icon: Icon(Icons.local_cafe), text: 'Bebidas'),
-              Tab(icon: Icon(Icons.cake), text: 'Postres'),
-            ],
           ),
         ),
         body: Column(
@@ -823,7 +882,6 @@ class _MenuScreenState extends ConsumerState<MenuScreen> {
             Expanded(
               child: Column(
                 children: [
-                  _buildSearchField(),
                   if (isPosStaff) _buildPosModeBanner(context, ref),
                   if (!_secondaryDataEnabled)
                     _StoreHoursBanner(
@@ -1746,6 +1804,14 @@ class _ProductListState extends ConsumerState<_ProductList> {
     return _imageKeys.putIfAbsent(product.id, GlobalKey.new);
   }
 
+  String _categoryLabel(String category) {
+    final normalized = category.trim().toLowerCase();
+    if (normalized.contains('comida')) return 'Comida';
+    if (normalized.contains('bebida')) return 'Bebida';
+    if (normalized.contains('postre')) return 'Postre';
+    return category.trim();
+  }
+
   Future<void> _handleProductTap(Product item, {GlobalKey? imageKey}) async {
     if (!item.isAvailable) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2041,7 +2107,7 @@ class _ProductListState extends ConsumerState<_ProductList> {
                                                 ),
                                               ),
                                               child: Text(
-                                                item.category.trim(),
+                                                _categoryLabel(item.category),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: const TextStyle(
