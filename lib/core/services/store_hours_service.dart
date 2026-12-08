@@ -182,9 +182,34 @@ class StoreHoursService {
   }
 
   Stream<StoreHoursStatus> watchStoreStatus() {
-    return watchStoreSettings().map(
-      (settings) => evaluate(settings, DateTime.now()),
+    late StreamController<StoreHoursStatus> controller;
+    StreamSubscription<StoreHoursSettings>? settingsSubscription;
+    Timer? clockTimer;
+    var currentSettings = _cachedSettings ?? const StoreHoursSettings();
+
+    void emitCurrentStatus() {
+      if (controller.isClosed) return;
+      controller.add(evaluate(currentSettings, DateTime.now()));
+    }
+
+    controller = StreamController<StoreHoursStatus>(
+      onListen: () {
+        emitCurrentStatus();
+        settingsSubscription = watchStoreSettings().listen((settings) {
+          currentSettings = settings;
+          emitCurrentStatus();
+        });
+        clockTimer = Timer.periodic(
+          const Duration(seconds: 15),
+          (_) => emitCurrentStatus(),
+        );
+      },
+      onCancel: () async {
+        clockTimer?.cancel();
+        await settingsSubscription?.cancel();
+      },
     );
+    return controller.stream;
   }
 
   Future<StoreHoursStatus> getCurrentStatus({bool forceRefresh = false}) async {
@@ -316,17 +341,22 @@ class StoreHoursService {
     await getSettings(forceRefresh: true);
   }
 
-  /// Evalúa el horario usando siempre la fecha y hora locales proporcionadas.
+  /// Evalúa el horario local, incluidos los cierres posteriores a medianoche.
   static StoreHoursStatus evaluate(StoreHoursSettings settings, DateTime now) {
     final localNow = now.toLocal();
-    final openingAt = DateTime(
+    final nowMin = localNow.hour * 60 + localNow.minute;
+    final openMin = settings.openHour * 60 + settings.openMinute;
+    final closeMin = settings.closeHour * 60 + settings.closeMinute;
+    final crossesMidnight = closeMin <= openMin;
+
+    var openingAt = DateTime(
       localNow.year,
       localNow.month,
       localNow.day,
       settings.openHour,
       settings.openMinute,
     );
-    final closingAt = DateTime(
+    var closingAt = DateTime(
       localNow.year,
       localNow.month,
       localNow.day,
@@ -334,46 +364,54 @@ class StoreHoursService {
       settings.closeMinute,
     );
 
-    if (settings.manualOverride == 'open') {
-      return StoreHoursStatus(
-        state: StoreHoursState.open,
-        settings: settings,
-        openingAt: openingAt,
-        closingAt: closingAt,
-      );
-    }
-    if (settings.manualOverride == 'closed') {
-      return StoreHoursStatus(
-        state: StoreHoursState.closed,
-        settings: settings,
-        openingAt: openingAt,
-        closingAt: closingAt,
-      );
+    if (crossesMidnight) {
+      if (nowMin < closeMin) {
+        openingAt = DateTime(
+          localNow.year,
+          localNow.month,
+          localNow.day - 1,
+          settings.openHour,
+          settings.openMinute,
+        );
+      } else {
+        closingAt = DateTime(
+          localNow.year,
+          localNow.month,
+          localNow.day + 1,
+          settings.closeHour,
+          settings.closeMinute,
+        );
+      }
     }
 
-    if (localNow.isBefore(openingAt)) {
-      return StoreHoursStatus(
-        state: StoreHoursState.early,
-        settings: settings,
-        openingAt: openingAt,
-        closingAt: closingAt,
-        timeUntilOpen: openingAt.difference(localNow),
-        estimatedReadyAt: openingAt.add(const Duration(minutes: 20)),
-      );
+    final StoreHoursState state;
+    if (settings.manualOverride == 'open') {
+      state = StoreHoursState.open;
+    } else if (settings.manualOverride == 'closed') {
+      state = StoreHoursState.closed;
+    } else if (crossesMidnight) {
+      state = nowMin >= openMin || nowMin < closeMin
+          ? StoreHoursState.open
+          : StoreHoursState.early;
+    } else if (nowMin >= openMin && nowMin < closeMin) {
+      state = StoreHoursState.open;
+    } else if (nowMin < openMin) {
+      state = StoreHoursState.early;
+    } else {
+      state = StoreHoursState.closed;
     }
-    if (!localNow.isBefore(closingAt)) {
-      return StoreHoursStatus(
-        state: StoreHoursState.closed,
-        settings: settings,
-        openingAt: openingAt,
-        closingAt: closingAt,
-      );
-    }
+
     return StoreHoursStatus(
-      state: StoreHoursState.open,
+      state: state,
       settings: settings,
       openingAt: openingAt,
       closingAt: closingAt,
+      timeUntilOpen: state == StoreHoursState.early
+          ? openingAt.difference(localNow)
+          : null,
+      estimatedReadyAt: state == StoreHoursState.early
+          ? openingAt.add(const Duration(minutes: 20))
+          : null,
     );
   }
 }

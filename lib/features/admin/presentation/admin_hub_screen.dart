@@ -335,23 +335,24 @@ class _StoreHoursAdminCard extends StatefulWidget {
 
 class _StoreHoursAdminCardState extends State<_StoreHoursAdminCard> {
   final _storeHoursService = StoreHoursService();
-  Timer? _refreshTimer;
+  StreamSubscription<StoreHoursStatus>? _statusSubscription;
   StoreHoursStatus? _status;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    _loadStatus();
-    _refreshTimer = Timer.periodic(
-      StoreHoursService.cacheDuration,
-      (_) => _loadStatus(),
-    );
+    _statusSubscription = _storeHoursService.watchStoreStatus().listen((
+      status,
+    ) {
+      if (!mounted || _isSaving) return;
+      setState(() => _status = status);
+    });
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
+    _statusSubscription?.cancel();
     super.dispose();
   }
 

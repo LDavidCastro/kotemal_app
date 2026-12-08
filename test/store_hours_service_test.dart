@@ -45,6 +45,63 @@ void main() {
       );
     });
 
+    test('soporta cierre a medianoche', () {
+      const midnightSettings = StoreHoursSettings(closeHour: 0);
+
+      expect(
+        StoreHoursService.evaluate(
+          midnightSettings,
+          DateTime(2026, 12, 6, 23, 59),
+        ).state,
+        StoreHoursState.open,
+      );
+      expect(
+        StoreHoursService.evaluate(
+          midnightSettings,
+          DateTime(2026, 12, 7),
+        ).state,
+        StoreHoursState.early,
+      );
+      expect(
+        StoreHoursService.evaluate(
+          midnightSettings,
+          DateTime(2026, 12, 7, 16, 59),
+        ).state,
+        StoreHoursState.early,
+      );
+      expect(
+        StoreHoursService.evaluate(
+          midnightSettings,
+          DateTime(2026, 12, 7, 17),
+        ).state,
+        StoreHoursState.open,
+      );
+    });
+
+    test(
+      'mantiene abierto después de medianoche y calcula la próxima apertura',
+      () {
+        const overnightSettings = StoreHoursSettings(closeHour: 1);
+
+        final afterMidnight = StoreHoursService.evaluate(
+          overnightSettings,
+          DateTime(2026, 12, 7, 0, 30),
+        );
+        expect(afterMidnight.state, StoreHoursState.open);
+        expect(afterMidnight.openingAt, DateTime(2026, 12, 6, 17));
+        expect(afterMidnight.closingAt, DateTime(2026, 12, 7, 1));
+
+        final beforeOpening = StoreHoursService.evaluate(
+          overnightSettings,
+          DateTime(2026, 12, 7, 2),
+        );
+        expect(beforeOpening.state, StoreHoursState.early);
+        expect(beforeOpening.openingAt, DateTime(2026, 12, 7, 17));
+        expect(beforeOpening.timeUntilOpen, const Duration(hours: 15));
+        expect(beforeOpening.estimatedReadyAt, DateTime(2026, 12, 7, 17, 20));
+      },
+    );
+
     test('los controles manuales tienen prioridad sobre el horario', () {
       const forcedOpen = StoreHoursSettings(manualOverride: 'open');
       const forcedClosed = StoreHoursSettings(manualOverride: 'closed');
