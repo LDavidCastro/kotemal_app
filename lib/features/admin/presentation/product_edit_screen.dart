@@ -39,8 +39,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   List<Map<String, dynamic>> _customizations = [];
   int? _createdProductId;
   int? _uploadingVariantId;
-  int? _selectedRemovableVariantId;
-  int? _selectedExtraVariantId;
+  int? _selectedRemovableScope;
+  int? _selectedExtraScope;
 
   bool get isEditing => widget.product != null || _createdProductId != null;
   int? get currentProductId => widget.product?.id ?? _createdProductId;
@@ -95,11 +95,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             .toList();
         setState(() {
           _customizations = customizations;
-          if (!variants.any((v) => v['id'] == _selectedRemovableVariantId)) {
-            _selectedRemovableVariantId = null;
-          }
-          if (!variants.any((v) => v['id'] == _selectedExtraVariantId)) {
-            _selectedExtraVariantId = null;
+          if (variants.isEmpty) {
+            _selectedRemovableScope = null;
+            _selectedExtraScope = null;
+          } else {
+            if (_selectedRemovableScope != null &&
+                _selectedRemovableScope != -1 &&
+                !variants.any((v) => v['id'] == _selectedRemovableScope)) {
+              _selectedRemovableScope = null;
+            }
+            if (_selectedExtraScope != null &&
+                _selectedExtraScope != -1 &&
+                !variants.any((v) => v['id'] == _selectedExtraScope)) {
+              _selectedExtraScope = null;
+            }
           }
         });
       }
@@ -556,64 +565,262 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     );
   }
 
-  Widget _buildVariantScopeDropdown({
-    required List<Map<String, dynamic>> variants,
-    required int? selectedVariantId,
-    required ValueChanged<int?> onChanged,
+  Widget _buildSectionCard({
+    required String title,
+    required IconData icon,
+    required Widget child,
   }) {
-    final validSelectedId = variants.any((v) => v['id'] == selectedVariantId)
-        ? selectedVariantId
-        : null;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: DropdownButtonFormField<int>(
-        initialValue: validSelectedId ?? 0,
-        isExpanded: true,
-        style: const TextStyle(fontSize: 13, color: Colors.black87),
-        decoration: const InputDecoration(
-          labelText: 'Aplica a:',
-          border: OutlineInputBorder(),
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        ),
-        items: [
-          const DropdownMenuItem(
-            value: 0,
-            child: Text(
-              'Todas las opciones (General)',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          ...variants.map(
-            (variant) => DropdownMenuItem<int>(
-              value: variant['id'] as int,
-              child: Text(
-                'Solo: ${variant['name']}',
-                overflow: TextOverflow.ellipsis,
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAF6F1),
+        border: Border.all(color: const Color(0xFFE2D8CE)),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 20, color: const Color(0xFFC25229)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4A342B),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
+          const SizedBox(height: 12),
+          child,
         ],
-        onChanged: (value) => onChanged(value == 0 ? null : value),
       ),
     );
   }
 
-  String _customizationDisplayName(
+  Widget _buildScopeTabs({
+    required List<Map<String, dynamic>> variants,
+    required int? selectedScope,
+    required ValueChanged<int?> onChanged,
+  }) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          _buildScopeChoiceChip(
+            label: 'Todas',
+            selected: selectedScope == null,
+            onSelected: () => onChanged(null),
+          ),
+          _buildScopeChoiceChip(
+            label: 'General',
+            selected: selectedScope == -1,
+            onSelected: () => onChanged(-1),
+          ),
+          ...variants.map((variant) {
+            final variantId = variant['id'] as int;
+            return _buildScopeChoiceChip(
+              label: variant['name']?.toString() ?? 'Variante',
+              selected: selectedScope == variantId,
+              onSelected: () => onChanged(variantId),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScopeChoiceChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onSelected,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => onSelected(),
+        showCheckmark: false,
+        selectedColor: const Color(0xFFC25229),
+        backgroundColor: Colors.white,
+        labelStyle: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: selected ? Colors.white : const Color(0xFF6B5142),
+        ),
+        side: BorderSide(
+          color: selected ? const Color(0xFFC25229) : const Color(0xFFE2D8CE),
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+
+  List<Map<String, dynamic>> _filterByScope(
+    List<Map<String, dynamic>> items,
+    int? selectedScope,
+  ) {
+    if (selectedScope == null) return items;
+    final variantId = selectedScope == -1 ? null : selectedScope;
+    return items.where((item) => item['variant_id'] == variantId).toList();
+  }
+
+  int? _variantIdForScope(int? selectedScope) {
+    if (selectedScope == null || selectedScope == -1) return null;
+    return selectedScope;
+  }
+
+  Widget _buildScopeBadge(
     Map<String, dynamic> customization,
     List<Map<String, dynamic>> variants,
   ) {
-    final name = customization['name']?.toString() ?? '';
     final variantId = customization['variant_id'];
-    if (variantId == null) return name;
-
-    for (final variant in variants) {
-      if (variant['id'] == variantId) {
-        return '$name (Solo ${variant['name']})';
+    final isGeneral = variantId == null;
+    var label = 'General';
+    if (!isGeneral) {
+      label = 'Variante';
+      for (final variant in variants) {
+        if (variant['id'] == variantId) {
+          label = variant['name']?.toString() ?? 'Variante';
+          break;
+        }
       }
     }
-    return '$name (Solo variante)';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: isGeneral ? const Color(0xFFEDE4DA) : const Color(0xFFF3E2DA),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          color: isGeneral ? const Color(0xFF6B5142) : const Color(0xFFC25229),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemovableChip(
+    Map<String, dynamic> removable,
+    List<Map<String, dynamic>> variants, {
+    required bool showScopeBadge,
+  }) {
+    return Chip(
+      label: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            removable['name']?.toString() ?? '',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+          ),
+          if (showScopeBadge) _buildScopeBadge(removable, variants),
+        ],
+      ),
+      backgroundColor: Colors.white,
+      side: const BorderSide(color: Color(0xFFE2D8CE)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      deleteIconColor: const Color(0xFFC25229),
+      onDeleted: () => _deleteCustomization(removable['id']),
+    );
+  }
+
+  Widget _buildExtraRow(
+    Map<String, dynamic> extra,
+    List<Map<String, dynamic>> variants, {
+    required bool showScopeBadge,
+  }) {
+    final price = (extra['price'] as num).toDouble();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 7, 4, 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFE2D8CE)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 7,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  extra['name']?.toString() ?? '',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF4A342B),
+                  ),
+                ),
+                if (showScopeBadge) _buildScopeBadge(extra, variants),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE5F1E7),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              '+Q${price.toStringAsFixed(2)}',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF2E6B3A),
+              ),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: const Icon(
+              Icons.delete_outline,
+              size: 20,
+              color: Color(0xFFC25229),
+            ),
+            tooltip: 'Eliminar extra',
+            onPressed: () => _deleteCustomization(extra['id']),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyScopeMessage(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+      ),
+    );
   }
 
   @override
@@ -625,6 +832,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     final variants = _customizations
         .where((c) => c['type'] == 'variant')
         .toList();
+    final visibleRemovables = _filterByScope(
+      removables,
+      _selectedRemovableScope,
+    );
+    final visibleExtras = _filterByScope(extras, _selectedExtraScope);
 
     return Scaffold(
       appBar: AppBar(
@@ -879,288 +1091,310 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
             // 4. Sección de Ingredientes y Extras (Solo visible si ya tiene ID creado)
             if (isEditing) ...[
               const Divider(height: 36),
-              const Text(
-                '0. Variantes / Opciones de Precio (Ej. De Embutidos Q25, De Carne Q35):',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _variantNameController,
-                      decoration: const InputDecoration(
-                        hintText: 'Ej. De Carne',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _variantPriceController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(hintText: 'Precio Q'),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.add_circle,
-                      color: Colors.blue,
-                      size: 28,
-                    ),
-                    onPressed: () {
-                      final price =
-                          double.tryParse(_variantPriceController.text) ?? 0.0;
-                      _addCustomization(
-                        name: _variantNameController.text,
-                        type: 'variant',
-                        price: price,
-                      );
-                      _variantNameController.clear();
-                      _variantPriceController.clear();
-                    },
-                  ),
-                ],
-              ),
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: variants.length,
-                itemBuilder: (ctx, i) {
-                  final v = variants[i];
-                  final variantId = v['id'] as int;
-                  final imageUrl = v['image_url'] as String?;
-                  final hasImage = imageUrl != null && imageUrl.isNotEmpty;
-                  final isUploading = _uploadingVariantId == variantId;
-
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: _buildVariantThumbnail(v),
-                    title: GestureDetector(
-                      onTap: () => _editVariantDialog(v),
-                      child: Text(v['name'] as String? ?? ''),
-                    ),
-                    subtitle: GestureDetector(
-                      onTap: () => _editVariantDialog(v),
-                      child: Text(
-                        'Q${(v['price'] as num).toStringAsFixed(2)}'
-                        '${hasImage ? ' · Con foto' : ' · Sin foto'}',
-                      ),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+              _buildSectionCard(
+                title: '0. Variantes y opciones de precio',
+                icon: Icons.tune_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _variantNameController,
+                            decoration: const InputDecoration(
+                              hintText: 'Ej. De Carne',
+                            ),
                           ),
-                          icon: const Icon(
-                            Icons.edit,
-                            size: 20,
-                            color: Colors.blueGrey,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _variantPriceController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: 'Precio Q',
+                            ),
                           ),
-                          tooltip: 'Editar nombre o precio',
-                          onPressed: () => _editVariantDialog(v),
                         ),
                         IconButton(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
-                          ),
-                          icon: isUploading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.camera_alt,
-                                  size: 20,
-                                  color: hasImage
-                                      ? Colors.blueGrey
-                                      : Colors.deepOrange,
-                                ),
-                          tooltip: hasImage
-                              ? 'Cambiar foto de la opción'
-                              : 'Agregar foto de la opción',
-                          onPressed: _uploadingVariantId != null
-                              ? null
-                              : () => _pickAndUploadVariantImage(v),
-                        ),
-                        if (hasImage)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            icon: const Icon(
-                              Icons.center_focus_strong,
-                              size: 20,
-                              color: Colors.blueGrey,
-                            ),
-                            tooltip: 'Ajustar enfoque de la opción',
-                            onPressed: _uploadingVariantId != null
-                                ? null
-                                : () => _adjustVariantImageFocus(v),
-                          ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(
-                            minWidth: 36,
-                            minHeight: 36,
-                          ),
                           icon: const Icon(
-                            Icons.delete,
-                            size: 20,
-                            color: Colors.red,
+                            Icons.add_circle,
+                            color: Colors.blue,
+                            size: 28,
                           ),
-                          tooltip: 'Eliminar opción',
-                          onPressed: () => _deleteCustomization(variantId),
+                          onPressed: () {
+                            final price =
+                                double.tryParse(_variantPriceController.text) ??
+                                0.0;
+                            _addCustomization(
+                              name: _variantNameController.text,
+                              type: 'variant',
+                              price: price,
+                            );
+                            _variantNameController.clear();
+                            _variantPriceController.clear();
+                          },
                         ),
                       ],
                     ),
-                  );
-                },
-              ),
-              const SizedBox(height: 20),
+                    ListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: variants.length,
+                      itemBuilder: (ctx, i) {
+                        final v = variants[i];
+                        final variantId = v['id'] as int;
+                        final imageUrl = v['image_url'] as String?;
+                        final hasImage =
+                            imageUrl != null && imageUrl.isNotEmpty;
+                        final isUploading = _uploadingVariantId == variantId;
 
-              const Text(
-                '1. Ingredientes que el cliente puede QUITAR:',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _removableController,
-                      decoration: const InputDecoration(
-                        hintText: 'Ej. Cebolla, Tomate',
-                      ),
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: _buildVariantThumbnail(v),
+                          title: GestureDetector(
+                            onTap: () => _editVariantDialog(v),
+                            child: Text(v['name'] as String? ?? ''),
+                          ),
+                          subtitle: GestureDetector(
+                            onTap: () => _editVariantDialog(v),
+                            child: Text(
+                              'Q${(v['price'] as num).toStringAsFixed(2)}'
+                              '${hasImage ? ' · Con foto' : ' · Sin foto'}',
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                icon: const Icon(
+                                  Icons.edit,
+                                  size: 20,
+                                  color: Colors.blueGrey,
+                                ),
+                                tooltip: 'Editar nombre o precio',
+                                onPressed: () => _editVariantDialog(v),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                icon: isUploading
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : Icon(
+                                        Icons.camera_alt,
+                                        size: 20,
+                                        color: hasImage
+                                            ? Colors.blueGrey
+                                            : Colors.deepOrange,
+                                      ),
+                                tooltip: hasImage
+                                    ? 'Cambiar foto de la opción'
+                                    : 'Agregar foto de la opción',
+                                onPressed: _uploadingVariantId != null
+                                    ? null
+                                    : () => _pickAndUploadVariantImage(v),
+                              ),
+                              if (hasImage)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 36,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.center_focus_strong,
+                                    size: 20,
+                                    color: Colors.blueGrey,
+                                  ),
+                                  tooltip: 'Ajustar enfoque de la opción',
+                                  onPressed: _uploadingVariantId != null
+                                      ? null
+                                      : () => _adjustVariantImageFocus(v),
+                                ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 36,
+                                ),
+                                icon: const Icon(
+                                  Icons.delete,
+                                  size: 20,
+                                  color: Colors.red,
+                                ),
+                                tooltip: 'Eliminar opción',
+                                onPressed: () =>
+                                    _deleteCustomization(variantId),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.add_circle,
-                      color: Colors.green,
-                      size: 28,
-                    ),
-                    onPressed: () {
-                      _addCustomization(
-                        name: _removableController.text,
-                        type: 'removable',
-                        variantId: _selectedRemovableVariantId,
-                      );
-                      _removableController.clear();
-                    },
-                  ),
-                ],
-              ),
-              if (variants.isNotEmpty)
-                _buildVariantScopeDropdown(
-                  variants: variants,
-                  selectedVariantId: _selectedRemovableVariantId,
-                  onChanged: (variantId) =>
-                      setState(() => _selectedRemovableVariantId = variantId),
+                  ],
                 ),
-              Wrap(
-                spacing: 8,
-                children: removables
-                    .map(
-                      (r) => Chip(
-                        label: Text(
-                          _customizationDisplayName(r, variants),
-                          style: const TextStyle(fontSize: 12),
+              ),
+              _buildSectionCard(
+                title: '1. Ingredientes para quitar',
+                icon: Icons.remove_circle_outline_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (variants.isNotEmpty)
+                      _buildScopeTabs(
+                        variants: variants,
+                        selectedScope: _selectedRemovableScope,
+                        onChanged: (scope) =>
+                            setState(() => _selectedRemovableScope = scope),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _removableController,
+                            decoration: const InputDecoration(
+                              hintText: 'Ej. Cebolla, Tomate',
+                            ),
+                          ),
                         ),
-                        onDeleted: () => _deleteCustomization(r['id']),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.add_circle,
+                            color: Colors.green,
+                            size: 28,
+                          ),
+                          onPressed: () {
+                            _addCustomization(
+                              name: _removableController.text,
+                              type: 'removable',
+                              variantId: _variantIdForScope(
+                                _selectedRemovableScope,
+                              ),
+                            );
+                            _removableController.clear();
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (visibleRemovables.isEmpty)
+                      _buildEmptyScopeMessage(
+                        'No hay ingredientes en esta vista.',
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: visibleRemovables
+                            .map(
+                              (removable) => _buildRemovableChip(
+                                removable,
+                                variants,
+                                showScopeBadge: _selectedRemovableScope == null,
+                              ),
+                            )
+                            .toList(),
                       ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 20),
-
-              const Text(
-                '2. Extras con COSTO ADICIONAL:',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _extraNameController,
-                      decoration: const InputDecoration(
-                        hintText: 'Ej. Queso extra',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _extraPriceController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(hintText: 'Precio Q'),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.add_circle,
-                      color: Colors.deepOrange,
-                      size: 28,
-                    ),
-                    onPressed: () {
-                      final price =
-                          double.tryParse(_extraPriceController.text) ?? 0.0;
-                      _addCustomization(
-                        name: _extraNameController.text,
-                        type: 'extra',
-                        price: price,
-                        variantId: _selectedExtraVariantId,
-                      );
-                      _extraNameController.clear();
-                      _extraPriceController.clear();
-                    },
-                  ),
-                ],
-              ),
-              if (variants.isNotEmpty)
-                _buildVariantScopeDropdown(
-                  variants: variants,
-                  selectedVariantId: _selectedExtraVariantId,
-                  onChanged: (variantId) =>
-                      setState(() => _selectedExtraVariantId = variantId),
+                  ],
                 ),
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: extras.length,
-                itemBuilder: (ctx, i) {
-                  final ex = extras[i];
-                  return ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(_customizationDisplayName(ex, variants)),
-                    subtitle: Text(
-                      '+Q${(ex['price'] as num).toStringAsFixed(2)}',
+              ),
+              _buildSectionCard(
+                title: '2. Extras con costo adicional',
+                icon: Icons.add_circle_outline_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (variants.isNotEmpty)
+                      _buildScopeTabs(
+                        variants: variants,
+                        selectedScope: _selectedExtraScope,
+                        onChanged: (scope) =>
+                            setState(() => _selectedExtraScope = scope),
+                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: _extraNameController,
+                            decoration: const InputDecoration(
+                              hintText: 'Ej. Queso extra',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _extraPriceController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              hintText: 'Precio Q',
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(
+                            Icons.add_circle,
+                            color: Colors.deepOrange,
+                            size: 28,
+                          ),
+                          onPressed: () {
+                            final price =
+                                double.tryParse(_extraPriceController.text) ??
+                                0.0;
+                            _addCustomization(
+                              name: _extraNameController.text,
+                              type: 'extra',
+                              price: price,
+                              variantId: _variantIdForScope(
+                                _selectedExtraScope,
+                              ),
+                            );
+                            _extraNameController.clear();
+                            _extraPriceController.clear();
+                          },
+                        ),
+                      ],
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      onPressed: () => _deleteCustomization(ex['id']),
-                    ),
-                  );
-                },
+                    const SizedBox(height: 12),
+                    if (visibleExtras.isEmpty)
+                      _buildEmptyScopeMessage('No hay extras en esta vista.')
+                    else
+                      ListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: visibleExtras.length,
+                        itemBuilder: (ctx, i) => _buildExtraRow(
+                          visibleExtras[i],
+                          variants,
+                          showScopeBadge: _selectedExtraScope == null,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ],
