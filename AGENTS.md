@@ -19,7 +19,7 @@
 - Use `publishableKey` (not deprecated `anonKey`) with `supabase_flutter`.
 - Schema lives only in Supabase, not this repo. Queries assume:
   - `products(id, name, category, description, price, image_url, is_available)`
-  - `product_customizations(id, product_id, name, type, price, is_available)` where `type` is `removable|extra|variant`
+  - `product_customizations(id, product_id, name, type, price, is_available, variant_id)` where `type` is `removable|extra|variant`; for removables/extras, `variant_id` is null for general options or references the variant to which they apply
   - `ingredients(id, name, unit, purchase_price, purchase_quantity, unit_cost)`
   - `product_recipes(id, product_id, customization_id, ingredient_id, quantity)`; `customization_id` is null for the base recipe
   - `promo_banners(id, title, subtitle, image_url, product_id, is_active, sort_order)`; GIFs are uploaded unchanged to `menu-images`

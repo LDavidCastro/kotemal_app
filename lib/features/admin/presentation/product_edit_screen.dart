@@ -39,6 +39,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   List<Map<String, dynamic>> _customizations = [];
   int? _createdProductId;
   int? _uploadingVariantId;
+  int? _selectedRemovableVariantId;
+  int? _selectedExtraVariantId;
 
   bool get isEditing => widget.product != null || _createdProductId != null;
   int? get currentProductId => widget.product?.id ?? _createdProductId;
@@ -82,10 +84,24 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       final res = await _supabase
           .from('product_customizations')
-          .select()
+          .select(
+            'id, product_id, name, type, price, is_available, image_url, variant_id',
+          )
           .eq('product_id', currentProductId!);
       if (mounted) {
-        setState(() => _customizations = List<Map<String, dynamic>>.from(res));
+        final customizations = List<Map<String, dynamic>>.from(res);
+        final variants = customizations
+            .where((c) => c['type'] == 'variant')
+            .toList();
+        setState(() {
+          _customizations = customizations;
+          if (!variants.any((v) => v['id'] == _selectedRemovableVariantId)) {
+            _selectedRemovableVariantId = null;
+          }
+          if (!variants.any((v) => v['id'] == _selectedExtraVariantId)) {
+            _selectedExtraVariantId = null;
+          }
+        });
       }
     } catch (_) {}
   }
@@ -447,6 +463,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     required String name,
     required String type,
     double price = 0.0,
+    int? variantId,
   }) async {
     if (currentProductId == null || name.trim().isEmpty) return;
     await _supabase.from('product_customizations').insert({
@@ -454,6 +471,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       'name': name.trim(),
       'type': type,
       'price': price,
+      'variant_id': variantId,
     });
     _loadCustomizations();
   }
@@ -536,6 +554,66 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         color: Colors.grey,
       ),
     );
+  }
+
+  Widget _buildVariantScopeDropdown({
+    required List<Map<String, dynamic>> variants,
+    required int? selectedVariantId,
+    required ValueChanged<int?> onChanged,
+  }) {
+    final validSelectedId = variants.any((v) => v['id'] == selectedVariantId)
+        ? selectedVariantId
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: DropdownButtonFormField<int>(
+        initialValue: validSelectedId ?? 0,
+        isExpanded: true,
+        style: const TextStyle(fontSize: 13, color: Colors.black87),
+        decoration: const InputDecoration(
+          labelText: 'Aplica a:',
+          border: OutlineInputBorder(),
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        ),
+        items: [
+          const DropdownMenuItem(
+            value: 0,
+            child: Text(
+              'Todas las opciones (General)',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ...variants.map(
+            (variant) => DropdownMenuItem<int>(
+              value: variant['id'] as int,
+              child: Text(
+                'Solo: ${variant['name']}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+        onChanged: (value) => onChanged(value == 0 ? null : value),
+      ),
+    );
+  }
+
+  String _customizationDisplayName(
+    Map<String, dynamic> customization,
+    List<Map<String, dynamic>> variants,
+  ) {
+    final name = customization['name']?.toString() ?? '';
+    final variantId = customization['variant_id'];
+    if (variantId == null) return name;
+
+    for (final variant in variants) {
+      if (variant['id'] == variantId) {
+        return '$name (Solo ${variant['name']})';
+      }
+    }
+    return '$name (Solo variante)';
   }
 
   @override
@@ -983,18 +1061,29 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                       _addCustomization(
                         name: _removableController.text,
                         type: 'removable',
+                        variantId: _selectedRemovableVariantId,
                       );
                       _removableController.clear();
                     },
                   ),
                 ],
               ),
+              if (variants.isNotEmpty)
+                _buildVariantScopeDropdown(
+                  variants: variants,
+                  selectedVariantId: _selectedRemovableVariantId,
+                  onChanged: (variantId) =>
+                      setState(() => _selectedRemovableVariantId = variantId),
+                ),
               Wrap(
                 spacing: 8,
                 children: removables
                     .map(
                       (r) => Chip(
-                        label: Text(r['name']),
+                        label: Text(
+                          _customizationDisplayName(r, variants),
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         onDeleted: () => _deleteCustomization(r['id']),
                       ),
                     )
@@ -1038,6 +1127,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                         name: _extraNameController.text,
                         type: 'extra',
                         price: price,
+                        variantId: _selectedExtraVariantId,
                       );
                       _extraNameController.clear();
                       _extraPriceController.clear();
@@ -1045,6 +1135,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   ),
                 ],
               ),
+              if (variants.isNotEmpty)
+                _buildVariantScopeDropdown(
+                  variants: variants,
+                  selectedVariantId: _selectedExtraVariantId,
+                  onChanged: (variantId) =>
+                      setState(() => _selectedExtraVariantId = variantId),
+                ),
               ListView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -1054,7 +1151,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   return ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: Text(ex['name']),
+                    title: Text(_customizationDisplayName(ex, variants)),
                     subtitle: Text(
                       '+Q${(ex['price'] as num).toStringAsFixed(2)}',
                     ),

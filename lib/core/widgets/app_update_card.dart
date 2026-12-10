@@ -15,6 +15,7 @@ class AppUpdateCard extends StatefulWidget {
 
 class _AppUpdateCardState extends State<AppUpdateCard> {
   bool _isChecking = false;
+  bool _isExpanded = false;
   AppUpdateInfo? _updateInfo;
   String? _downloadProgress;
   String? _checkError;
@@ -90,57 +91,162 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
     }
   }
 
+  void _toggleExpanded() {
+    setState(() => _isExpanded = !_isExpanded);
+  }
+
   @override
   Widget build(BuildContext context) {
     final accentColor = widget.accentColor ?? Colors.deepOrange;
+    final info = _updateInfo;
+    final hasUpdate = info?.hasUpdate ?? false;
+    final downloadUrl = info?.downloadUrl;
+    final canDownload = hasUpdate && downloadUrl != null;
+    final isDownloading = _downloadProgress != null;
+    final releaseNotes = info?.releaseNotes ?? '';
+    final currentVersion = info?.currentVersion ?? '1.0.0';
 
     return Card(
       color: widget.backgroundColor,
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
       child: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Icon(Icons.system_update, color: accentColor),
-                const SizedBox(width: 8),
-                const Text(
-                  'Versión del Sistema',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            InkWell(
+              onTap: _toggleExpanded,
+              borderRadius: BorderRadius.circular(10),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.system_update, color: accentColor, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Versión del Sistema',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'v$currentVersion',
+                            maxLines: 1,
+                            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_isChecking)
+                      const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else if (hasUpdate) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade600,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '¡Nueva v${info!.latestVersion}!',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        _isExpanded ? Icons.expand_less : Icons.expand_more,
+                        size: 20,
+                        color: Colors.green.shade700,
+                      ),
+                    ] else
+                      IconButton(
+                        icon: const Icon(Icons.refresh, size: 18),
+                        tooltip: 'Buscar actualizaciones',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        onPressed: _check,
+                      ),
+                  ],
                 ),
-                const Spacer(),
-                if (_isChecking)
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  IconButton(
-                    icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Buscar actualizaciones',
-                    onPressed: _check,
-                  ),
-              ],
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'Versión actual: v${_updateInfo?.currentVersion ?? '1.0.0'}',
-              style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-            ),
-            const SizedBox(height: 10),
 
-            if (_downloadProgress != null) ...[
-              LinearProgressIndicator(color: accentColor, backgroundColor: accentColor.withAlpha(38)),
+            if (isDownloading) ...[
               const SizedBox(height: 6),
-              Text(_downloadProgress!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-            ] else if (_updateInfo != null && _updateInfo!.hasUpdate && _updateInfo!.downloadUrl != null) ...[
+              LinearProgressIndicator(
+                color: accentColor,
+                backgroundColor: accentColor.withAlpha(38),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _downloadProgress!,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ] else if (canDownload) ...[
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  ),
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text(
+                    'Descargar e Instalar Actualización',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                  onPressed: () => _startUpdate(downloadUrl),
+                ),
+              ),
+            ],
+
+            if (_checkError != null && !_isChecking) ...[
+              const SizedBox(height: 6),
+              Text(
+                _checkError!,
+                style: const TextStyle(
+                  color: Color(0xFFC62828),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ] else if (hasUpdate && !canDownload && !isDownloading) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Nueva versión v${info!.latestVersion} disponible, pero no se encontró el instalador para Android.',
+                style: TextStyle(
+                  color: Colors.orange.shade900,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+
+            if (canDownload && _isExpanded && releaseNotes.isNotEmpty) ...[
+              const SizedBox(height: 6),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
                   color: Colors.green.shade50,
                   borderRadius: BorderRadius.circular(8),
@@ -150,52 +256,25 @@ class _AppUpdateCardState extends State<AppUpdateCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '¡Nueva versión v${_updateInfo!.latestVersion} disponible!',
-                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green.shade900),
-                    ),
-                    if (_updateInfo!.releaseNotes != null && _updateInfo!.releaseNotes!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(_updateInfo!.releaseNotes!, style: const TextStyle(fontSize: 12)),
+                      'Novedades de la versión v${info!.latestVersion}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.green.shade900,
                       ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(releaseNotes, style: const TextStyle(fontSize: 12)),
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green.shade700,
-                    foregroundColor: Colors.white,
-                  ),
-                  icon: const Icon(Icons.download),
-                  label: const Text('Descargar e Instalar Actualización'),
-                  onPressed: () => _startUpdate(_updateInfo!.downloadUrl!),
-                ),
-              ),
-            ] else if (_checkError != null && !_isChecking) ...[
-              Text(
-                _checkError!,
-                style: const TextStyle(
-                  color: Color(0xFFC62828),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ] else if (_updateInfo != null && _updateInfo!.hasUpdate) ...[
-              Text(
-                'Nueva versión v${_updateInfo!.latestVersion} disponible, pero no se encontró el instalador para Android.',
-                style: TextStyle(
-                  color: Colors.orange.shade900,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ] else if (!_isChecking) ...[
+            ],
+
+            if (!hasUpdate && !_isChecking && _checkError == null && _isExpanded) ...[
+              const SizedBox(height: 6),
               const Text(
                 '✓ Cuentas con la versión más reciente.',
-                style: TextStyle(color: Colors.green, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(color: Colors.green, fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ],
           ],

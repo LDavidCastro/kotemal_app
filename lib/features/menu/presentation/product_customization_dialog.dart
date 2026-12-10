@@ -45,6 +45,8 @@ class _ProductCustomizationDialogState
   bool _isLoading = true;
   String? _errorMessage;
 
+  List<dynamic> _allRemovables = [];
+  List<dynamic> _allExtras = [];
   List<dynamic> _removables = [];
   List<dynamic> _extras = [];
   List<dynamic> _variants = [];
@@ -93,8 +95,9 @@ class _ProductCustomizationDialogState
       debugPrint('PERSONALIZACIONES -> filas=${res.length}');
 
       final items = List<dynamic>.from(res);
-      final removablesList =
-          items.where((i) => i['type'] == 'removable').toList();
+      final removablesList = items
+          .where((i) => i['type'] == 'removable')
+          .toList();
       final extrasList = items.where((i) => i['type'] == 'extra').toList();
       final variantsList = items.where((i) => i['type'] == 'variant').toList();
 
@@ -119,19 +122,35 @@ class _ProductCustomizationDialogState
         selectedVariant ??= Map<String, dynamic>.from(variantsList.first);
       }
 
+      final visibleRemovablesList = _filterItemsForVariant(
+        removablesList,
+        selectedVariant,
+      );
+      final visibleExtrasList = _filterItemsForVariant(
+        extrasList,
+        selectedVariant,
+      );
+
       if (widget.initialNotes != null && widget.initialNotes!.isNotEmpty) {
+        final visibleRemovableNames = visibleRemovablesList
+            .map((item) => (item['name'] as String).trim())
+            .toSet();
         final sections = widget.initialNotes!.split(' | ');
         for (var section in sections) {
           if (section.startsWith('SIN: ')) {
             final sinParts = section.replaceFirst('SIN: ', '').split(', ');
             for (var name in sinParts) {
-              _removedIngredients.add(name.trim());
+              final trimmedName = name.trim();
+              if (visibleRemovableNames.contains(trimmedName)) {
+                _removedIngredients.add(trimmedName);
+              }
             }
           } else if (section.startsWith('CON EXTRA: ')) {
-            final extraParts =
-                section.replaceFirst('CON EXTRA: ', '').split(', ');
+            final extraParts = section
+                .replaceFirst('CON EXTRA: ', '')
+                .split(', ');
             for (var extraName in extraParts) {
-              final match = extrasList.firstWhere(
+              final match = visibleExtrasList.firstWhere(
                 (e) => (e['name'] as String).trim() == extraName.trim(),
                 orElse: () => {},
               );
@@ -145,13 +164,15 @@ class _ProductCustomizationDialogState
 
       if (mounted) {
         setState(() {
-          _removables = removablesList;
-          _extras = extrasList;
+          _allRemovables = removablesList;
+          _allExtras = extrasList;
+          _removables = visibleRemovablesList;
+          _extras = visibleExtrasList;
           _variants = variantsList;
           _selectedVariant = selectedVariant;
           _isLoading = false;
+          _recalcExtras();
         });
-        _recalcExtras();
       }
     } on PostgrestException catch (e) {
       debugPrint(
@@ -179,6 +200,41 @@ class _ProductCustomizationDialogState
     );
   }
 
+  List<dynamic> _filterItemsForVariant(
+    List<dynamic> items,
+    Map<String, dynamic>? selectedVariant,
+  ) {
+    return items.where((item) {
+      return item['variant_id'] == null ||
+          item['variant_id'] == selectedVariant?['id'];
+    }).toList();
+  }
+
+  void _updateVisibleCustomizations() {
+    _removables = _filterItemsForVariant(_allRemovables, _selectedVariant);
+    _extras = _filterItemsForVariant(_allExtras, _selectedVariant);
+  }
+
+  void _selectVariant(dynamic variant) {
+    setState(() {
+      _selectedVariant = Map<String, dynamic>.from(variant as Map);
+      _updateVisibleCustomizations();
+
+      final visibleRemovableNames = _removables
+          .map((item) => item['name'] as String)
+          .toSet();
+      _removedIngredients.removeWhere(
+        (name) => !visibleRemovableNames.contains(name),
+      );
+
+      final visibleExtraIds = _extras
+          .map((extra) => extra['id'] as int)
+          .toSet();
+      _selectedExtraIds.removeWhere((id) => !visibleExtraIds.contains(id));
+      _recalcExtras();
+    });
+  }
+
   void _recalcExtras() {
     double sum = 0.0;
     for (var extra in _extras) {
@@ -186,7 +242,7 @@ class _ProductCustomizationDialogState
         sum += (extra['price'] as num).toDouble();
       }
     }
-    setState(() => _extraTotal = sum);
+    _extraTotal = sum;
   }
 
   void _openImageViewer() {
@@ -277,7 +333,9 @@ class _ProductCustomizationDialogState
                           child: Text(
                             widget.product.description!,
                             style: TextStyle(
-                                fontSize: 14, color: Colors.grey.shade600),
+                              fontSize: 14,
+                              color: Colors.grey.shade600,
+                            ),
                           ),
                         ),
                       if (_variants.isNotEmpty) _buildVariantsSection(),
@@ -361,8 +419,11 @@ class _ProductCustomizationDialogState
                       radius: 18,
                       child: IconButton(
                         padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.zoom_in,
-                            color: Colors.white, size: 20),
+                        icon: const Icon(
+                          Icons.zoom_in,
+                          color: Colors.white,
+                          size: 20,
+                        ),
                         onPressed: _openImageViewer,
                       ),
                     ),
@@ -372,8 +433,11 @@ class _ProductCustomizationDialogState
                     radius: 18,
                     child: IconButton(
                       padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.close,
-                          color: Colors.white, size: 20),
+                      icon: const Icon(
+                        Icons.close,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
@@ -385,8 +449,10 @@ class _ProductCustomizationDialogState
               left: 16,
               child: IgnorePointer(
                 child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.black87,
                     borderRadius: BorderRadius.circular(12),
@@ -430,8 +496,11 @@ class _ProductCustomizationDialogState
         children: [
           Row(
             children: [
-              const Icon(Icons.restaurant_menu,
-                  size: 18, color: AppColors.primary),
+              const Icon(
+                Icons.restaurant_menu,
+                size: 18,
+                color: AppColors.primary,
+              ),
               const SizedBox(width: 6),
               Text(
                 'Elige una opción',
@@ -452,20 +521,16 @@ class _ProductCustomizationDialogState
               final isSelected = _selectedVariant?['id'] == id;
 
               return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    _selectedVariant = Map<String, dynamic>.from(variant as Map);
-                  });
-                },
+                onTap: () => _selectVariant(variant),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
-                    color: isSelected
-                        ? AppColors.surface
-                        : Colors.grey.shade50,
+                    color: isSelected ? AppColors.surface : Colors.grey.shade50,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: isSelected
@@ -525,8 +590,11 @@ class _ProductCustomizationDialogState
         children: [
           Row(
             children: [
-              Icon(Icons.remove_circle_outline,
-                  size: 18, color: Colors.red.shade700),
+              Icon(
+                Icons.remove_circle_outline,
+                size: 18,
+                color: Colors.red.shade700,
+              ),
               const SizedBox(width: 6),
               Text(
                 'Quitar ingredientes',
@@ -557,17 +625,16 @@ class _ProductCustomizationDialogState
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: isRemoved ? FontWeight.bold : FontWeight.w500,
-                    color:
-                        isRemoved ? Colors.red.shade800 : Colors.grey.shade800,
+                    color: isRemoved
+                        ? Colors.red.shade800
+                        : Colors.grey.shade800,
                   ),
                 ),
                 selected: isRemoved,
                 selectedColor: Colors.red.shade50,
                 backgroundColor: Colors.white,
                 side: BorderSide(
-                  color: isRemoved
-                      ? Colors.red.shade300
-                      : Colors.grey.shade300,
+                  color: isRemoved ? Colors.red.shade300 : Colors.grey.shade300,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -598,8 +665,11 @@ class _ProductCustomizationDialogState
         children: [
           Row(
             children: [
-              Icon(Icons.add_circle_outline,
-                  size: 18, color: Colors.green.shade700),
+              Icon(
+                Icons.add_circle_outline,
+                size: 18,
+                color: Colors.green.shade700,
+              ),
               const SizedBox(width: 6),
               Text(
                 'Agregar extras',
@@ -633,16 +703,19 @@ class _ProductCustomizationDialogState
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: isSelected
                         ? Colors.green.shade50
                         : Colors.grey.shade50,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color:
-                          isSelected ? Colors.green.shade400 : Colors.grey.shade300,
+                      color: isSelected
+                          ? Colors.green.shade400
+                          : Colors.grey.shade300,
                       width: isSelected ? 1.5 : 1,
                     ),
                   ),
@@ -672,7 +745,9 @@ class _ProductCustomizationDialogState
                       ),
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: isSelected
                               ? Colors.green.shade100
@@ -740,8 +815,11 @@ class _ProductCustomizationDialogState
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.add, size: 18,
-                          color: AppColors.secondary),
+                      icon: const Icon(
+                        Icons.add,
+                        size: 18,
+                        color: AppColors.secondary,
+                      ),
                       onPressed: () => _changeQuantity(1),
                     ),
                   ],
