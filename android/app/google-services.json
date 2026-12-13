@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "54585181846",
+    "project_id": "kotemal-app",
+    "storage_bucket": "kotemal-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:54585181846:android:ac25de783e64e10de924b7",
+        "android_client_info": {
+          "package_name": "com.example.kotemal_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCXsS74tuwHTchJ8P9tLRxDC6Yl4lHV9AA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

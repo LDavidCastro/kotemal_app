@@ -12,6 +12,7 @@ import 'core/navigation/app_navigator.dart';
 import 'core/services/announcement_background_worker.dart';
 import 'core/services/customer_order_notification_service.dart';
 import 'core/services/order_background_monitor.dart';
+import 'core/services/push_notification_service.dart';
 import 'core/services/supabase_service.dart';
 import 'core/widgets/splash_screen.dart';
 import 'features/orders/presentation/order_tracking_screen.dart';
@@ -19,14 +20,13 @@ import 'features/orders/presentation/order_tracking_screen.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Registra el handler de FCM antes de `runApp` para recibir pushes con la
+  // app en segundo plano o cerrada.
+  PushNotificationService.registerBackgroundHandler();
+
   // Al tocar una notificación de pedido, abre su seguimiento.
-  CustomerOrderNotificationService.instance.onOrderTap = (orderId) {
-    final navigator = appNavigatorKey.currentState;
-    if (navigator == null) return;
-    navigator.push(
-      MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)),
-    );
-  };
+  CustomerOrderNotificationService.instance.onOrderTap = _openOrderTracking;
+  PushNotificationService.instance.onOrderTap = _openOrderTracking;
 
   runApp(const ProviderScope(child: KotemalApp()));
 
@@ -43,8 +43,17 @@ void main() {
   });
 }
 
+void _openOrderTracking(int orderId) {
+  final navigator = appNavigatorKey.currentState;
+  if (navigator == null) return;
+  navigator.push(
+    MaterialPageRoute(builder: (_) => OrderTrackingScreen(orderId: orderId)),
+  );
+}
+
 Future<void> _initializeSecondaryServices() async {
   await SupabaseService.initialize();
+  await PushNotificationService.instance.initialize();
   await CustomerOrderNotificationService.instance.init();
   await Workmanager().initialize(callbackDispatcher);
   await Workmanager().registerPeriodicTask(
@@ -57,6 +66,7 @@ Future<void> _initializeSecondaryServices() async {
   await OrderBackgroundMonitor.instance.start();
   Supabase.instance.client.auth.onAuthStateChange.listen((_) {
     OrderBackgroundMonitor.instance.refreshSession();
+    unawaited(PushNotificationService.instance.syncTokenWithSupabase());
   });
 }
 

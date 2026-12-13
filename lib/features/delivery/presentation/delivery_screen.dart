@@ -9,6 +9,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
 import '../../../core/services/location_service.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/map_style_selector.dart';
@@ -182,6 +183,9 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
       final deliveryNotes = storeStatus.isEarly
           ? '${storeStatus.preOrderNotePrefix}${notes.isEmpty ? '' : '\n$notes'}'
           : notes;
+      // Permite recibir actualizaciones del pedido aunque sea un invitado.
+      final customerFcmToken = await PushNotificationService.instance
+          .getCurrentToken();
 
       final orderResponse = await supabase
           .from('orders')
@@ -196,6 +200,7 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
             'delivery_longitude': _selectedLocation.longitude,
             'delivery_notes': deliveryNotes,
             'customer_phone': _phoneController.text.trim(),
+            'customer_fcm_token': customerFcmToken,
             'guest_device_id': currentUser == null ? deviceId : null,
             'platform': kIsWeb ? 'web' : defaultTargetPlatform.name,
           })

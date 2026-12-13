@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -22,6 +23,13 @@ class MainActivity : FlutterActivity() {
         getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Deja disponible el canal de alta prioridad antes de que FCM entregue
+        // notificaciones con la app en segundo plano o cerrada.
+        KotemalAlertForegroundService.ensureNotificationChannels(this)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -80,7 +88,23 @@ class MainActivity : FlutterActivity() {
                     }
                     "pingAlert" -> {
                         try {
-                            KotemalAlertForegroundService.ping(this)
+                            KotemalAlertForegroundService.ping(
+                                this,
+                                call.argument<String>("uri")
+                            )
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("FOREGROUND_SERVICE_ERROR", e.message, null)
+                        }
+                    }
+                    "playRingtone" -> {
+                        // Reproduce la alerta desde un isolate en segundo plano
+                        // sin depender de que la Activity esté en primer plano.
+                        try {
+                            KotemalAlertForegroundService.ping(
+                                this,
+                                call.argument<String>("uri")
+                            )
                             result.success(true)
                         } catch (e: Exception) {
                             result.error("FOREGROUND_SERVICE_ERROR", e.message, null)
@@ -131,8 +155,8 @@ class MainActivity : FlutterActivity() {
         try {
             audioManager.requestAudioFocus(
                 audioFocusListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
             )
         } catch (_: Exception) {}
 
@@ -149,7 +173,7 @@ class MainActivity : FlutterActivity() {
             ) ?: return
 
         ringtone.audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
@@ -172,6 +196,9 @@ class MainActivity : FlutterActivity() {
             currentRingtone?.stop()
         } catch (_: Exception) {}
         currentRingtone = null
+        try {
+            audioManager.abandonAudioFocus(audioFocusListener)
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 }

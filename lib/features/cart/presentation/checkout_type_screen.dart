@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/device_id_service.dart';
 import '../../../core/services/guest_orders_service.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../core/utils/app_notifications.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/store_hours_order_guard.dart';
@@ -185,6 +186,12 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
           ? await DeviceIdService.getDeviceId()
           : null;
       final phone = _phoneController.text.trim();
+      // El token permite enviar el estado del pedido al dispositivo correcto,
+      // tanto en clientes registrados como en invitados. En caja (POS) no se
+      // asocia el dispositivo del cajero al pedido del mostrador.
+      final customerFcmToken = isPosMode
+          ? null
+          : await PushNotificationService.instance.getCurrentToken();
 
       final orderResponse = await supabase
           .from('orders')
@@ -203,6 +210,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
             'customer_phone': (isPosMode && phone.isEmpty)
                 ? 'Mostrador'
                 : phone,
+            'customer_fcm_token': customerFcmToken,
             'guest_device_id': deviceId,
             'platform': isPosMode
                 ? 'pos_local'

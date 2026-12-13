@@ -10,6 +10,10 @@ import 'guest_orders_service.dart';
 import 'customer_order_notification_service.dart';
 import 'order_alert_service.dart';
 
+/// Monitoreo de pedidos por Supabase Realtime. FCM se registra en
+/// `PushNotificationService` (`main.dart`) y cubre los avisos con la app en
+/// segundo plano o cerrada, mientras este monitor mantiene las alertas
+/// locales/voice cuando el proceso sigue activo.
 class OrderBackgroundMonitor with WidgetsBindingObserver {
   OrderBackgroundMonitor._();
 
@@ -36,6 +40,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
   Map<String, dynamic>? _queuedAnnouncement;
   bool _announcementNotificationInProgress = false;
   Timer? _backgroundPollTimer;
+  Timer? _ordersReconnectTimer;
   bool _observerRegistered = false;
   int _alertCounter = 0;
 
@@ -78,7 +83,8 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
     }
 
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
       _isAppInBackground = true;
       _startBackgroundPolling();
     } else if (state == AppLifecycleState.resumed) {
@@ -126,14 +132,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       }
 
       final orders = await query.order('id', ascending: false).limit(20);
-
-      final alertsBefore = _alertCounter;
       await _onOrders(orders);
-
-      if (_alertCounter != alertsBefore &&
-          (_isWorkerRole || _hasActiveCustomerOrders)) {
-        await _nativePing();
-      }
     } catch (e) {
       debugPrint('Error en polling de pedidos en segundo plano: $e');
     }
@@ -157,6 +156,8 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
     await _configureSession();
 
     if (previousUserId != _currentUserId || previousRole != _role) {
+      _ordersReconnectTimer?.cancel();
+      _ordersReconnectTimer = null;
       await _subscription?.cancel();
       _subscription = null;
       _knownOrderIds.clear();
@@ -182,7 +183,9 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
         role = (res?['role']?.toString() ?? 'cliente').trim().toLowerCase();
         final rawModules = res?['allowed_modules'];
         if (rawModules is List) {
-          modules = rawModules.map((e) => e.toString()).toList();
+          modules = rawModules
+              .map((e) => e.toString().trim().toLowerCase())
+              .toList();
         }
       } catch (_) {
         role = 'cliente';
@@ -331,9 +334,29 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
         .order('id', ascending: false)
         .listen(
           _onOrders,
-          onError: (Object e) =>
-              debugPrint('Error en monitor global de pedidos: $e'),
+          onError: (Object error) {
+            debugPrint('Error en monitor global de pedidos: $error');
+            unawaited(_reconnectOrders());
+          },
+          onDone: () {
+            debugPrint('Monitor global de pedidos desconectado; reconectando.');
+            unawaited(_reconnectOrders());
+          },
         );
+  }
+
+  Future<void> _reconnectOrders() async {
+    final previousSubscription = _subscription;
+    _subscription = null;
+    try {
+      await previousSubscription?.cancel();
+    } catch (_) {}
+
+    _ordersReconnectTimer?.cancel();
+    _ordersReconnectTimer = Timer(const Duration(seconds: 3), () {
+      _ordersReconnectTimer = null;
+      _subscribe();
+    });
   }
 
   Future<void> _onOrders(List<Map<String, dynamic>> orders) async {
@@ -361,6 +384,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       return;
     }
 
+    final alertsBefore = _alertCounter;
     for (final order in orders) {
       final id = order['id'];
       if (id is! int) continue;
@@ -368,7 +392,12 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
       final status = (order['status'] ?? '').toString().trim().toLowerCase();
       final previousStatus = _lastOrderStatuses[id];
       final isNew = !_knownOrderIds.contains(id);
-      final isDelivery = (order['delivery_type'] ?? 'domicilio') == 'domicilio';
+      final isDelivery =
+          (order['delivery_type'] ?? 'domicilio')
+              .toString()
+              .trim()
+              .toLowerCase() ==
+          'domicilio';
       final driverId = order['delivery_driver_id'];
       final rawCustomerName = (order['customer_name'] ?? '').toString().trim();
       final customerName = rawCustomerName.isEmpty
@@ -377,7 +406,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
 
       if (_isKitchenRole) {
         if (isNew && status == 'pendiente') {
-          OrderAlertService.instance.announceKitchenOrder(order);
+          await OrderAlertService.instance.announceKitchenOrder(order);
           _alertCounter++;
         }
       } else if (_isDriverRole) {
@@ -387,7 +416,7 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
                 status == 'en cocina' ||
                 status == 'listo') &&
             driverId == null) {
-          OrderAlertService.instance.announceCustom(
+          await OrderAlertService.instance.announceCustom(
             message:
                 'Nuevo pedido a domicilio, orden $id, a nombre de $customerName',
           );
@@ -400,10 +429,11 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
             .toLowerCase();
 
         if (isDelivery &&
+            !isNew &&
             previousStatusLower != 'listo' &&
             status == 'listo' &&
             (driverId == null || driverId == _currentUserId)) {
-          OrderAlertService.instance.announceCustom(
+          await OrderAlertService.instance.announceCustom(
             message:
                 '¡Orden número $id de $customerName está lista para recoger!',
           );
@@ -418,30 +448,26 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
             .toString()
             .trim()
             .toLowerCase();
+        final voiceMessage = switch (status) {
+          'en cocina' => 'Tu pedido ya está en preparación en cocina.',
+          'listo' => '¡Tu pedido ya está listo!',
+          'en camino' => '¡Tu repartidor ya va en camino con tu pedido!',
+          'entregado' => 'Tu pedido fue entregado. ¡Buen provecho!',
+          _ => null,
+        };
 
-        if (isMine && _isFromToday(order) && previousStatusLower != status) {
-          // Notificación nativa del sistema para el cliente.
+        if (isMine &&
+            _isFromToday(order) &&
+            previousStatusLower != status &&
+            voiceMessage != null) {
           await CustomerOrderNotificationService.instance.notifyStatusChange(
             order,
             status,
           );
-
-          if (!isDelivery && status == 'listo') {
-            OrderAlertService.instance.announceCustom(
-              message: '¡Tu pedido ya está listo!',
-            );
-            _alertCounter++;
-          } else if (isDelivery && status == 'en camino') {
-            OrderAlertService.instance.announceCustom(
-              message: '¡Tu repartidor ya va en camino con tu pedido!',
-            );
-            _alertCounter++;
-          } else if (status == 'entregado') {
-            OrderAlertService.instance.previewRingtone(
-              OrderAlertService.instance.selectedRingtoneUri,
-            );
-            _alertCounter++;
-          }
+          await OrderAlertService.instance.announceCustom(
+            message: voiceMessage,
+          );
+          _alertCounter++;
         }
       }
     }
@@ -459,6 +485,9 @@ class OrderBackgroundMonitor with WidgetsBindingObserver {
     }
 
     await _syncCustomerBackgroundMonitoring();
+    if (_isAppInBackground && _alertCounter != alertsBefore) {
+      await _nativePing();
+    }
   }
 
   void _updateHasActiveCustomerOrders(List<Map<String, dynamic>> orders) {

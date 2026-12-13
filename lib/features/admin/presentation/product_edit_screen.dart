@@ -455,11 +455,21 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         );
         Navigator.pop(context, true);
       }
-    } catch (e) {
+    } on PostgrestException catch (e, stackTrace) {
+      debugPrint('Error de Supabase al eliminar el producto: $e');
+      debugPrintStack(stackTrace: stackTrace);
       if (mounted) {
         AppNotifications.show(
           context,
-          'Error al eliminar el producto: ${AppNotifications.translateToSpanish(e)}',
+          'No se pudo eliminar el producto: [${e.code}] ${e.message}',
+          type: AppMessageType.error,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        AppNotifications.show(
+          context,
+          'No se pudo eliminar el producto. Inténtalo de nuevo.',
           type: AppMessageType.error,
         );
       }

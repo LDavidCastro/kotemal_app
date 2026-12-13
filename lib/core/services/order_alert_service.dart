@@ -12,6 +12,9 @@ class OrderAlertService extends ChangeNotifier {
   static const MethodChannel _ringtoneChannel = MethodChannel(
     'kotemal/ringtones',
   );
+  static const MethodChannel _backgroundChannel = MethodChannel(
+    'kotemal/background_alerts',
+  );
 
   static const _soundEnabledKey = 'cocina_sound_enabled';
   static const _alertModeKey = 'cocina_alert_mode';
@@ -66,6 +69,18 @@ class OrderAlertService extends ChangeNotifier {
 
   Future<void> _init() async {
     try {
+      if (!kIsWeb) {
+        await _audioPlayer.setAudioContext(
+          AudioContext(
+            android: AudioContextAndroid(
+              stayAwake: true,
+              contentType: AndroidContentType.sonification,
+              usageType: AndroidUsageType.alarm,
+              audioFocus: AndroidAudioFocus.gainTransient,
+            ),
+          ),
+        );
+      }
       await _loadAlertPreferences();
       await _flutterTts.setSpeechRate(kIsWeb ? 1.0 : 0.55);
       await _flutterTts.setVolume(1.0);
@@ -306,7 +321,13 @@ class OrderAlertService extends ChangeNotifier {
 
       await _ringtoneChannel.invokeMethod('playRingtone', {'uri': uri});
     } catch (_) {
-      await SystemSound.play(SystemSoundType.alert);
+      // Si Android destruyó la Activity, el servicio nativo conserva foco de
+      // audio, despierta la pantalla y reproduce el tono sin Flutter UI.
+      try {
+        await _backgroundChannel.invokeMethod('pingAlert', {'uri': uri});
+      } catch (_) {
+        await SystemSound.play(SystemSoundType.alert);
+      }
     }
   }
 
