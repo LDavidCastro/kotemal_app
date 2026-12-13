@@ -29,6 +29,12 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
   static StreamSubscription<Position>? _positionStream;
   static Set<int> _activeOrderIds = <int>{};
   bool _isStarting = false;
+  // Descarta lecturas de GPS superpuestas mientras un update va en camino:
+  // con red lenta se encolarían peticiones y se bloquearía la UI.
+  bool _isSendingLocation = false;
+  // Evita dobles toques rápidos en Entregado / Soltar / Tomar / Reactivar y
+  // bloquea el re-sync del GPS mientras el pedido se está actualizando.
+  bool _isUpdatingOrder = false;
   bool _isAdmin = false;
   String _historyFilter = 'Hoy';
   Map<String, String> _driverNames = <String, String>{};
@@ -181,6 +187,11 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     final activeIds = _activeOrderIds.toList();
     if (activeIds.isEmpty) return;
 
+    // Ya hay un update en curso: se descarta esta lectura para no encolar
+    // peticiones si la red está lenta.
+    if (_isSendingLocation) return;
+
+    _isSendingLocation = true;
     try {
       debugPrint(
         'REPARTIDOR GPS -> Lat: ${position.latitude}, '
@@ -195,6 +206,24 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           .inFilter('id', activeIds);
     } catch (e) {
       debugPrint('Error enviando GPS a Supabase: $e');
+    } finally {
+      _isSendingLocation = false;
+    }
+  }
+
+  /// Solicitudes adicionales que no deben retrasar el arranque del GPS cuando
+  /// los permisos críticos ya están concedidos.
+  Future<void> _requestTrackingExtras() async {
+    try {
+      // Android 13+: sin este permiso la notificación del servicio no se muestra.
+      await Permission.notification.request();
+
+      // Evita que el ahorro de batería mate la transmisión con la pantalla apagada.
+      if (!await Permission.ignoreBatteryOptimizations.isGranted) {
+        await Permission.ignoreBatteryOptimizations.request();
+      }
+    } catch (e) {
+      debugPrint('No se pudieron solicitar permisos adicionales: $e');
     }
   }
 
@@ -228,31 +257,50 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
       return false;
     }
 
-    // Android 13+: sin este permiso la notificación del servicio no se muestra.
-    await Permission.notification.request();
-
-    // Evita que el ahorro de batería mate la transmisión con la pantalla apagada.
-    if (!await Permission.ignoreBatteryOptimizations.isGranted) {
-      await Permission.ignoreBatteryOptimizations.request();
-    }
+    // No se espera: si ya se concedió, estos diálogos no deben retener el frame.
+    unawaited(_requestTrackingExtras());
     return true;
   }
 
-  Future<void> _startSharingLocation(Set<int> orderIds) async {
+  /// Obtiene una posición puntual acotada a 5 s: nunca puede colgar el hilo
+  /// de UI aunque el GPS del equipo no responda.
+  Future<void> _pushCurrentPosition() async {
+    try {
+      final current = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 5),
+      ).timeout(const Duration(seconds: 5));
+      await _pushPosition(current);
+    } catch (e) {
+      debugPrint('No se pudo obtener la posición actual: $e');
+    }
+  }
+
+  /// [silent] prohíbe cualquier diálogo del sistema: solo se consulta el
+  /// permiso con `checkPermission()`; si falta, no se abre el stream.
+  Future<void> _startSharingLocation(
+    Set<int> orderIds, {
+    bool silent = false,
+  }) async {
     if (orderIds.isEmpty) {
-      _stopSharingLocation();
+      await _stopSharingLocation();
       return;
     }
 
+    final alreadyStreaming = _positionStream != null;
+    final sameOrders = setEquals(_activeOrderIds, orderIds);
+    final previousOrders = {..._activeOrderIds};
+
+    // Ya se está transmitiendo para exactamente estos pedidos: reiniciar el
+    // stream vuelve a levantar el servicio nativo y congela la UI.
+    if (alreadyStreaming && sameOrders) return;
+
     _activeOrderIds = {...orderIds};
 
-    // El stream ya está activo: solo actualizamos los pedidos destino y
-    // enviamos una posición inmediata para que todos reciban el GPS ya.
-    if (_positionStream != null) {
-      try {
-        final current = await Geolocator.getCurrentPosition();
-        await _pushPosition(current);
-      } catch (_) {}
+    // Solo se agregaron destinos: no se reinicia el servicio nativo, basta
+    // con enviar una posición inmediata para los nuevos pedidos.
+    if (alreadyStreaming && orderIds.containsAll(previousOrders)) {
+      await _pushCurrentPosition();
       if (mounted) setState(() {});
       return;
     }
@@ -260,7 +308,29 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     if (_isStarting) return;
     _isStarting = true;
     try {
-      if (!await _ensureTrackingPermissions()) return;
+      // Cancela primero cualquier suscripción previa antes de abrir otra.
+      try {
+        await _positionStream?.cancel();
+      } catch (e) {
+        debugPrint('Error cancelando stream GPS previo: $e');
+      }
+      _positionStream = null;
+
+      // Verificación de permisos: en modo silencioso solo consulta, jamás
+      // abre diálogos de permisos ni de optimización de batería.
+      final permission = await Geolocator.checkPermission();
+      final permissionGranted =
+          permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+
+      if (!permissionGranted || !serviceEnabled) {
+        if (silent) return;
+        if (!await _ensureTrackingPermissions()) return;
+      } else if (!silent) {
+        // No se espera: estos diálogos no deben retener el frame.
+        unawaited(_requestTrackingExtras());
+      }
 
       late LocationSettings locationSettings;
 
@@ -292,15 +362,14 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
           Geolocator.getPositionStream(
             locationSettings: locationSettings,
           ).listen(
-            (position) => _pushPosition(position),
+            _pushPosition,
             onError: (Object e) => debugPrint('Error en stream GPS: $e'),
+            cancelOnError: false,
           );
 
       // Envía una posición inmediata para que los clientes vean al repartidor ya.
-      try {
-        final first = await Geolocator.getCurrentPosition();
-        await _pushPosition(first);
-      } catch (_) {}
+      // No se espera: el stream y el foreground service ya están activos.
+      unawaited(_pushCurrentPosition());
 
       if (mounted) {
         setState(() {});
@@ -315,155 +384,110 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
     }
   }
 
-  void _stopSharingLocation() {
-    _positionStream?.cancel();
-    _positionStream = null;
-    _activeOrderIds.clear();
-    if (mounted) setState(() {});
+  Future<void> _stopSharingLocation() async {
+    final hadStream = _positionStream != null;
+    final hadOrders = _activeOrderIds.isNotEmpty;
+    try {
+      await _positionStream?.cancel();
+    } catch (e) {
+      debugPrint('Error cancelando stream GPS: $e');
+    } finally {
+      _positionStream = null;
+      _activeOrderIds.clear();
+    }
+    if ((hadStream || hadOrders) && mounted) setState(() {});
   }
 
-  void _removeActiveOrder(int orderId) {
+  /// Quita el pedido de la transmisión. La cancelación del stream nativo se
+  /// lanza en segundo plano: esperarla puede bloquear el frame completo.
+  Future<void> _removeActiveOrder(int orderId) async {
     _activeOrderIds.remove(orderId);
     if (_activeOrderIds.isEmpty) {
-      _stopSharingLocation();
+      unawaited(_stopSharingLocation());
     } else if (mounted) {
       setState(() {});
     }
   }
 
   Future<void> _claimOrder(int orderId) async {
-    final driverId = _supabase.auth.currentUser?.id;
-    if (driverId == null) return;
-
+    if (_isUpdatingOrder) return;
+    _isUpdatingOrder = true;
     try {
-      await _supabase
-          .from('orders')
-          .update({'delivery_driver_id': driverId})
-          .eq('id', orderId);
+      final driverId = _supabase.auth.currentUser?.id;
+      if (driverId == null) return;
 
-      _showNotification(
-        'Pedido apartado. Ya aparece en verde en tu lista.',
-        type: AppMessageType.success,
-      );
-    } catch (e) {
-      _showNotification(
-        'Error al tomar pedido: ${AppNotifications.translateToSpanish(e)}',
-        type: AppMessageType.error,
-      );
+      try {
+        await _supabase
+            .from('orders')
+            .update({'delivery_driver_id': driverId})
+            .eq('id', orderId);
+
+        _showNotification(
+          'Pedido apartado. Ya aparece en verde en tu lista.',
+          type: AppMessageType.success,
+        );
+      } catch (e) {
+        _showNotification(
+          'Error al tomar pedido: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
+      }
+    } finally {
+      _isUpdatingOrder = false;
     }
   }
 
   Future<void> _startDelivery(int orderId) async {
-    final driverId = _supabase.auth.currentUser?.id;
-    if (driverId == null) return;
-
+    if (_isUpdatingOrder) return;
+    _isUpdatingOrder = true;
     try {
-      await _supabase
-          .from('orders')
-          .update({'delivery_driver_id': driverId, 'status': 'en camino'})
-          .eq('id', orderId);
+      final driverId = _supabase.auth.currentUser?.id;
+      if (driverId == null) return;
 
-      await _startSharingLocation({..._activeOrderIds, orderId});
-    } catch (e) {
-      _showNotification(
-        'Error al iniciar entrega: ${AppNotifications.translateToSpanish(e)}',
-        type: AppMessageType.error,
-      );
+      try {
+        await _supabase
+            .from('orders')
+            .update({'delivery_driver_id': driverId, 'status': 'en camino'})
+            .eq('id', orderId);
+
+        // Deja que el frame actual se pinte antes de tocar canales nativos
+        // (GPS / Foreground Service) y de cambiar de pestaña.
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        if (!mounted) return;
+
+        await _startSharingLocation({..._activeOrderIds, orderId});
+      } catch (e) {
+        _showNotification(
+          'Error al iniciar entrega: ${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
+      }
+    } finally {
+      _isUpdatingOrder = false;
     }
   }
 
   Future<void> _releaseOrder(int orderId) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Soltar pedido'),
-        content: const Text(
-          '¿Deseas deseleccionar este pedido para que otro repartidor pueda llevarlo?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              'Soltar Pedido',
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || confirm != true) return;
-
+    if (_isUpdatingOrder) return;
+    _isUpdatingOrder = true;
     try {
-      await _supabase
-          .from('orders')
-          .update({'delivery_driver_id': null, 'status': 'listo'})
-          .eq('id', orderId);
-
-      _removeActiveOrder(orderId);
-
-      if (mounted) {
-        AppNotifications.show(
-          context,
-          'Pedido devuelto a la lista general.',
-          type: AppMessageType.success,
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        AppNotifications.show(
-          context,
-          'Error al soltar pedido: ${AppNotifications.translateToSpanish(e)}',
-          type: AppMessageType.error,
-        );
-      }
-    }
-  }
-
-  Future<bool> _confirmCompleteDelivery(int orderId) async {
-    String? paymentStatus;
-    try {
-      final order = await _supabase
-          .from('orders')
-          .select('payment_status')
-          .eq('id', orderId)
-          .maybeSingle();
-      paymentStatus = order?['payment_status'] as String?;
-    } catch (e) {
-      _showNotification(
-        'Error al consultar el pago del pedido: '
-        '${AppNotifications.translateToSpanish(e)}',
-        type: AppMessageType.error,
-      );
-      return false;
-    }
-
-    if (!mounted) return false;
-
-    // Pedido ya pagado: solo se confirma la entrega.
-    if (paymentStatus == 'pagado') {
       final confirm = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Confirmar Entrega'),
+          title: const Text('Soltar pedido'),
           content: const Text(
-            '¿Confirmas que ya entregaste este pedido al cliente?',
+            '¿Deseas deseleccionar este pedido para que otro repartidor pueda llevarlo?',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('No, aún no'),
+              child: const Text('Cancelar'),
             ),
             ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () => Navigator.pop(ctx, true),
               child: const Text(
-                'Sí, Entregado',
+                'Soltar Pedido',
                 style: TextStyle(color: Colors.white),
               ),
             ),
@@ -471,18 +495,185 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         ),
       );
 
-      if (!mounted || confirm != true) return false;
+      if (!mounted || confirm != true) return;
+
+      // Espera a que la animación de cierre del diálogo termine limpia.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (!mounted) return;
 
       try {
         await _supabase
             .from('orders')
-            .update({'status': 'entregado'})
+            .update({'delivery_driver_id': null, 'status': 'listo'})
             .eq('id', orderId);
 
-        _removeActiveOrder(orderId);
+        await _removeActiveOrder(orderId);
+
+        if (mounted) {
+          AppNotifications.show(
+            context,
+            'Pedido devuelto a la lista general.',
+            type: AppMessageType.success,
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          AppNotifications.show(
+            context,
+            'Error al soltar pedido: ${AppNotifications.translateToSpanish(e)}',
+            type: AppMessageType.error,
+          );
+        }
+      }
+    } finally {
+      _isUpdatingOrder = false;
+    }
+  }
+
+  Future<bool> _confirmCompleteDelivery(int orderId) async {
+    if (_isUpdatingOrder) return false;
+    _isUpdatingOrder = true;
+    try {
+      String? paymentStatus;
+      try {
+        final order = await _supabase
+            .from('orders')
+            .select('payment_status')
+            .eq('id', orderId)
+            .maybeSingle()
+            .timeout(const Duration(seconds: 8));
+        paymentStatus = order?['payment_status'] as String?;
+      } catch (e) {
+        _showNotification(
+          'Error al consultar el pago del pedido: '
+          '${AppNotifications.translateToSpanish(e)}',
+          type: AppMessageType.error,
+        );
+        return false;
+      }
+
+      if (!mounted) return false;
+
+      // Pedido ya pagado: solo se confirma la entrega.
+      if (paymentStatus == 'pagado') {
+        final confirm = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Confirmar Entrega'),
+            content: const Text(
+              '¿Confirmas que ya entregaste este pedido al cliente?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('No, aún no'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text(
+                  'Sí, Entregado',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        if (!mounted || confirm != true) return false;
+
+        // Deja que el diálogo termine de cerrarse antes de tocar canales
+        // nativos (GPS / Foreground Service) y cambiar de pestaña.
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        if (!mounted) return false;
+
+        try {
+          await _supabase
+              .from('orders')
+              .update({'status': 'entregado'})
+              .eq('id', orderId)
+              .timeout(const Duration(seconds: 8));
+
+          await _removeActiveOrder(orderId);
+
+          _showNotification(
+            '¡Pedido marcado como entregado!',
+            type: AppMessageType.success,
+          );
+          return true;
+        } catch (e) {
+          _showNotification(
+            'Error al completar pedido: ${AppNotifications.translateToSpanish(e)}',
+            type: AppMessageType.error,
+          );
+          return false;
+        }
+      }
+
+      // Pedido sin pagar: se registra el método de cobro y se marca como pagado.
+      final selectedMethod = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Registrar Pago'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('¿Cómo cobraste este pedido?'),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.green.shade800,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: () => Navigator.of(ctx).pop('efectivo'),
+                icon: const Icon(Icons.payments),
+                label: const Text('Efectivo'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.blue.shade800,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+                onPressed: () => Navigator.of(ctx).pop('transferencia'),
+                icon: const Icon(Icons.account_balance),
+                label: const Text('Transferencia'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || selectedMethod == null) return false;
+
+      // Espera a que la animación de cierre del diálogo termine limpia.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (!mounted) return false;
+
+      try {
+        await _supabase
+            .from('orders')
+            .update({
+              'status': 'entregado',
+              'payment_status': 'pagado',
+              'payment_method': selectedMethod,
+              'paid_at': DateTime.now().toUtc().toIso8601String(),
+            })
+            .eq('id', orderId)
+            .timeout(const Duration(seconds: 8));
+
+        await _removeActiveOrder(orderId);
 
         _showNotification(
-          '¡Pedido marcado como entregado!',
+          '¡Pedido entregado y cobrado en '
+          '${selectedMethod == 'efectivo' ? 'efectivo' : 'transferencia'}!',
           type: AppMessageType.success,
         );
         return true;
@@ -493,126 +684,76 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
         );
         return false;
       }
-    }
-
-    // Pedido sin pagar: se registra el método de cobro y se marca como pagado.
-    final selectedMethod = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Registrar Pago'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('¿Cómo cobraste este pedido?'),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.green.shade800,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onPressed: () => Navigator.pop(ctx, 'efectivo'),
-              icon: const Icon(Icons.payments),
-              label: const Text('Efectivo'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.blue.shade800,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-              onPressed: () => Navigator.pop(ctx, 'transferencia'),
-              icon: const Icon(Icons.account_balance),
-              label: const Text('Transferencia'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancelar'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || selectedMethod == null) return false;
-
-    try {
-      await _supabase
-          .from('orders')
-          .update({
-            'status': 'entregado',
-            'payment_status': 'pagado',
-            'payment_method': selectedMethod,
-            'paid_at': DateTime.now().toUtc().toIso8601String(),
-          })
-          .eq('id', orderId);
-
-      _removeActiveOrder(orderId);
-
-      _showNotification(
-        '¡Pedido entregado y cobrado en '
-        '${selectedMethod == 'efectivo' ? 'efectivo' : 'transferencia'}!',
-        type: AppMessageType.success,
-      );
-      return true;
-    } catch (e) {
-      _showNotification(
-        'Error al completar pedido: ${AppNotifications.translateToSpanish(e)}',
-        type: AppMessageType.error,
-      );
-      return false;
+    } finally {
+      _isUpdatingOrder = false;
     }
   }
 
   Future<void> _revertToOnTheWay(int orderId) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reactivar Pedido'),
-        content: const Text(
-          '¿Marcaste este pedido como entregado por error? Volverá a estar "En camino".',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reactivar Entrega'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || confirm != true) return;
-
-    final driverId = _supabase.auth.currentUser?.id;
+    if (_isUpdatingOrder) return;
+    _isUpdatingOrder = true;
     try {
-      await _supabase
-          .from('orders')
-          .update({'delivery_driver_id': driverId, 'status': 'en camino'})
-          .eq('id', orderId);
+      // Diálogo simple: se cierra con Navigator.of(ctx).pop(valor); no hay
+      // diálogo de carga ni ModalBarrier adicional que pueda quedar abierto.
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reactivar Pedido'),
+          content: const Text(
+            '¿Marcaste este pedido como entregado por error? Volverá a estar "En camino".',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Reactivar Entrega'),
+            ),
+          ],
+        ),
+      );
 
-      await _startSharingLocation({..._activeOrderIds, orderId});
+      if (!mounted || confirm != true) return;
 
-      if (mounted) {
-        AppNotifications.show(
-          context,
-          'El pedido vuelve a estar en camino.',
-          type: AppMessageType.success,
+      // Espera a que la animación de cierre del diálogo termine limpia.
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      if (!mounted) return;
+
+      final driverId = _supabase.auth.currentUser?.id;
+      try {
+        // Única espera del flujo: la actualización en Supabase, acotada a 8 s.
+        await _supabase
+            .from('orders')
+            .update({'delivery_driver_id': driverId, 'status': 'en camino'})
+            .eq('id', orderId)
+            .timeout(const Duration(seconds: 8));
+
+        if (mounted) {
+          AppNotifications.show(
+            context,
+            'El pedido vuelve a estar en camino.',
+            type: AppMessageType.success,
+          );
+        }
+
+        // El GPS se reanuda después, sin bloquear este método y sin abrir
+        // diálogos de permisos ni de optimización de batería (modo silent).
+        unawaited(
+          _startSharingLocation({..._activeOrderIds, orderId}, silent: true),
         );
+      } catch (e) {
+        if (mounted) {
+          AppNotifications.show(
+            context,
+            'Error al reactivar pedido: ${AppNotifications.translateToSpanish(e)}',
+            type: AppMessageType.error,
+          );
+        }
       }
-    } catch (e) {
-      if (mounted) {
-        AppNotifications.show(
-          context,
-          'Error al reactivar pedido: ${AppNotifications.translateToSpanish(e)}',
-          type: AppMessageType.error,
-        );
-      }
+    } finally {
+      _isUpdatingOrder = false;
     }
   }
 
@@ -759,19 +900,21 @@ class _DriverOrdersScreenState extends State<DriverOrdersScreen> {
                     o['delivery_driver_id'] == currentDriverId)
                   o['id'] as int,
             };
-            if (snapshot.hasData) {
+            // Mientras una acción (Entregado / Reactivar / Soltar) actualiza el
+            // pedido, el StreamBuilder no dispara start/stop del GPS en bucle.
+            if (snapshot.hasData && !_isUpdatingOrder) {
               if (myActiveIds.isNotEmpty) {
                 final needsSync =
                     _positionStream == null ||
                     !setEquals(_activeOrderIds, myActiveIds);
                 if (needsSync && !_isStarting) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _startSharingLocation(myActiveIds);
+                    if (mounted) unawaited(_startSharingLocation(myActiveIds));
                   });
                 }
               } else if (_positionStream != null) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _stopSharingLocation();
+                  if (mounted) unawaited(_stopSharingLocation());
                 });
               }
             }
