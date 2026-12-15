@@ -1,4 +1,4 @@
-package com.example.kotemal_app
+package com.kotemal.app
 
 import android.content.Context
 import android.content.Intent

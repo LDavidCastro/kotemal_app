@@ -122,7 +122,7 @@ class _ImageFocusDialogState extends State<ImageFocusDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext dialogContext) {
     final baseUrl = stripImageFocus(widget.imageUrl);
 
     return Dialog(
@@ -155,7 +155,7 @@ class _ImageFocusDialogState extends State<ImageFocusDialog> {
                   IconButton(
                     icon: const Icon(Icons.close),
                     tooltip: 'Cerrar',
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.of(dialogContext).pop(),
                   ),
                 ],
               ),
@@ -258,7 +258,7 @@ class _ImageFocusDialogState extends State<ImageFocusDialog> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   TextButton(
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.of(dialogContext).pop(),
                     child: const Text('Cancelar'),
                   ),
                   const SizedBox(width: 8),
@@ -269,7 +269,7 @@ class _ImageFocusDialogState extends State<ImageFocusDialog> {
                     ),
                     icon: const Icon(Icons.check),
                     label: const Text('Guardar enfoque'),
-                    onPressed: () => Navigator.pop(context, _alignment),
+                    onPressed: () => Navigator.of(dialogContext).pop(_alignment),
                   ),
                 ],
               ),

@@ -15,9 +15,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Permiso indispensable para instalar actualizaciones de APK desde la app -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-
     <!-- Consultas de visibilidad para navegación (Maps/Waze), WhatsApp, llamadas y enlaces web -->
     <queries>
         <intent>
@@ -79,17 +76,6 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
-
-        <!-- Proveedor de archivos para permitir la ejecución del instalador del APK -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.ota_update_provider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/filepaths" />
-        </provider>
 
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"

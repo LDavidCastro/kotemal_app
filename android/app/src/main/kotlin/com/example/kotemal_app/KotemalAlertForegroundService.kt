@@ -1,4 +1,4 @@
-package com.example.kotemal_app
+package com.kotemal.app
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -31,7 +31,7 @@ class KotemalAlertForegroundService : Service() {
         private const val PING_WAKE_LOCK_TAG = "kotemal:alert_ping_wakelock"
         private const val EXTRA_RINGTONE_URI = "ringtone_uri"
         private const val ALERT_DURATION_MS = 5000L
-        const val ACTION_ALERT_PING = "com.example.kotemal_app.ALERT_PING"
+        const val ACTION_ALERT_PING = "com.kotemal.app.ALERT_PING"
 
         fun ping(context: Context, ringtoneUri: String? = null) {
             val intent = Intent(context, KotemalAlertForegroundService::class.java).apply {

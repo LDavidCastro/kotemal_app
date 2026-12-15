@@ -115,15 +115,78 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     } catch (_) {}
   }
 
+  void _showCenterToast(String message) {
+    if (!mounted) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => IgnorePointer(
+        ignoring: true,
+        child: Material(
+          color: Colors.transparent,
+          child: Center(
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 32),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+              decoration: BoxDecoration(
+                color: Colors.green.shade700,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 12,
+                    offset: Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.check_circle, color: Colors.white, size: 24),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    overlay.insert(entry);
+    Future.delayed(const Duration(seconds: 2), () {
+      if (entry.mounted) entry.remove();
+    });
+  }
+
   Future<void> _pickAndUploadImage() async {
+    if (_isUploading) return;
+
     final picker = ImagePicker();
-    // Sin `imageQuality`: se sube el archivo original tal cual lo entrega el
-    // dispositivo, sin recortes ni recompresión.
-    final picked = await picker.pickImage(source: ImageSource.gallery);
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 80,
+    );
     if (picked == null) return;
     if (!mounted) return;
 
-    // 1. Subimos el archivo ORIGINAL completo, sin recortes ni reprocesos.
+    // Espera a que Android termine la transición nativa de la galería.
+    await Future.delayed(const Duration(milliseconds: 150));
+    if (!mounted) return;
+
     setState(() => _isUploading = true);
     String? publicUrl;
     try {
@@ -136,8 +199,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       final fileName =
           '${DateTime.now().millisecondsSinceEpoch}.$safeExtension';
 
-      await _supabase.storage.from('menu-images').upload(fileName, file);
+      await _supabase.storage
+          .from('menu-images')
+          .upload(fileName, file)
+          .timeout(const Duration(seconds: 20));
       publicUrl = _supabase.storage.from('menu-images').getPublicUrl(fileName);
+
+      if (!mounted) return;
+      await _saveImageUrl(publicUrl);
     } catch (e) {
       if (mounted) {
         AppNotifications.show(
@@ -152,18 +221,9 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     if (publicUrl == null || !mounted) return;
 
-    // 2. Vinculamos la URL base y luego dejamos elegir el punto de enfoque.
-    await _saveImageUrl(publicUrl);
-    if (!mounted) return;
     await _adjustImageFocus(publicUrl);
 
-    if (mounted) {
-      AppNotifications.show(
-        context,
-        'Foto lista y vinculada ✓',
-        type: AppMessageType.success,
-      );
-    }
+    _showCenterToast('Foto lista y vinculada ✓');
   }
 
   /// Guarda la URL de la foto en el producto (si ya existe) y en el estado.
@@ -175,7 +235,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         await _supabase
             .from('products')
             .update({'image_url': url})
-            .eq('id', currentProductId!);
+            .eq('id', currentProductId!)
+            .timeout(const Duration(seconds: 20));
       } catch (e) {
         if (mounted) {
           AppNotifications.show(
@@ -208,11 +269,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     await _saveImageUrl(applyImageFocus(baseUrl, alignment));
     if (mounted) {
-      AppNotifications.show(
-        context,
-        'Enfoque de la foto guardado ✓',
-        type: AppMessageType.success,
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Enfoque de la foto guardado ✓'),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
+        );
     }
   }
 
@@ -230,12 +295,23 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   /// Sube una foto para una variante y la guarda en
   /// `product_customizations.image_url`, luego permite ajustar el enfoque.
   Future<void> _pickAndUploadVariantImage(Map<String, dynamic> variant) async {
+    if (_uploadingVariantId != null) return;
+
     final variantId = variant['id'] as int?;
     if (variantId == null) return;
 
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      maxHeight: 1280,
+      imageQuality: 80,
+    );
+    if (picked == null) return;
+    if (!mounted) return;
+
+    await Future.delayed(const Duration(milliseconds: 150));
+    if (!mounted) return;
 
     setState(() => _uploadingVariantId = variantId);
     String? publicUrl;
@@ -246,8 +322,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           '${DateTime.now().millisecondsSinceEpoch}.'
           '${_safeImageExtension(picked.path)}';
 
-      await _supabase.storage.from('menu-images').upload(fileName, file);
+      await _supabase.storage
+          .from('menu-images')
+          .upload(fileName, file)
+          .timeout(const Duration(seconds: 20));
       publicUrl = _supabase.storage.from('menu-images').getPublicUrl(fileName);
+
+      if (!mounted) return;
+      await _saveVariantImageUrl(variantId, publicUrl);
     } catch (e) {
       if (mounted) {
         AppNotifications.show(
@@ -262,21 +344,13 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     if (publicUrl == null || !mounted) return;
 
-    await _saveVariantImageUrl(variantId, publicUrl);
-    if (!mounted) return;
     await _adjustVariantImageFocusUrl(
       variantId,
       publicUrl,
       variant['name'] as String? ?? '',
     );
 
-    if (mounted) {
-      AppNotifications.show(
-        context,
-        'Foto de la opción lista ✓',
-        type: AppMessageType.success,
-      );
-    }
+    _showCenterToast('Foto lista y vinculada ✓');
   }
 
   /// Guarda la URL de la foto en la fila de `product_customizations`.
@@ -285,7 +359,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       await _supabase
           .from('product_customizations')
           .update({'image_url': url})
-          .eq('id', variantId);
+          .eq('id', variantId)
+          .timeout(const Duration(seconds: 20));
       await _loadCustomizations();
     } catch (e) {
       if (mounted) {
@@ -420,19 +495,19 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('¿Eliminar producto?'),
         content: Text(
           '¿Seguro que deseas eliminar permanentemente "${_nameController.text}"? Esta acción no se puede deshacer.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text(
               'Eliminar',
               style: TextStyle(color: Colors.white),
@@ -1450,7 +1525,7 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  void _submit(BuildContext dialogContext) {
     final newName = _nameController.text.trim();
     final newPrice = double.tryParse(_priceController.text.trim());
 
@@ -1463,11 +1538,11 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
       return;
     }
 
-    Navigator.pop(context, {'name': newName, 'price': newPrice});
+    Navigator.of(dialogContext).pop({'name': newName, 'price': newPrice});
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext dialogContext) {
     return AlertDialog(
       title: const Text('Editar Variante'),
       content: Column(
@@ -1502,10 +1577,13 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.of(dialogContext).pop(),
           child: const Text('Cancelar'),
         ),
-        ElevatedButton(onPressed: _submit, child: const Text('Guardar')),
+        ElevatedButton(
+          onPressed: () => _submit(dialogContext),
+          child: const Text('Guardar'),
+        ),
       ],
     );
   }
