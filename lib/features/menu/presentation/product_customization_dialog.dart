@@ -109,7 +109,9 @@ class _ProductCustomizationDialogState
             if (section.startsWith('OPCIÓN: ')) {
               final variantName = section.replaceFirst('OPCIÓN: ', '').trim();
               final match = variantsList.firstWhere(
-                (v) => (v['name'] as String).trim() == variantName,
+                (v) =>
+                    (v['name'] as String).trim().toLowerCase() ==
+                    variantName.trim().toLowerCase(),
                 orElse: () => null,
               );
               if (match != null) {
@@ -151,7 +153,9 @@ class _ProductCustomizationDialogState
                 .split(', ');
             for (var extraName in extraParts) {
               final match = visibleExtrasList.firstWhere(
-                (e) => (e['name'] as String).trim() == extraName.trim(),
+                (e) =>
+                    (e['name'] as String).trim().toLowerCase() ==
+                    extraName.trim().toLowerCase(),
                 orElse: () => {},
               );
               if (match.isNotEmpty) {
@@ -517,6 +521,8 @@ class _ProductCustomizationDialogState
             children: _variants.map((variant) {
               final id = variant['id'] as int;
               final name = variant['name'] as String;
+              final description =
+                  variant['description']?.toString().trim() ?? '';
               final price = (variant['price'] as num).toDouble();
               final isSelected = _selectedVariant?['id'] == id;
 
@@ -550,15 +556,30 @@ class _ProductCustomizationDialogState
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          name,
-                          style: TextStyle(
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.w600,
-                            fontSize: 14,
-                            color: Colors.black87,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              style: TextStyle(
+                                fontWeight: isSelected
+                                    ? FontWeight.bold
+                                    : FontWeight.w600,
+                                fontSize: 14,
+                                color: Colors.black87,
+                              ),
+                            ),
+                            if (description.isNotEmpty)
+                              Text(
+                                description,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       Text(

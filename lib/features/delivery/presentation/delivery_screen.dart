@@ -215,7 +215,7 @@ class _DeliveryScreenState extends ConsumerState<DeliveryScreen> {
               'order_id': orderId,
               'product_id': item.product.id,
               'quantity': item.quantity,
-              'unit_price': item.product.price,
+              'unit_price': item.unitPrice,
               'notes': item.notes ?? '',
             },
           )

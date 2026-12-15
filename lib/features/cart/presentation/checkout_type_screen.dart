@@ -227,7 +227,7 @@ class _CheckoutTypeScreenState extends ConsumerState<CheckoutTypeScreen> {
               'order_id': orderId,
               'product_id': item.product.id,
               'quantity': item.quantity,
-              'unit_price': item.product.price,
+              'unit_price': item.unitPrice,
               'notes': item.notes ?? '',
             },
           )

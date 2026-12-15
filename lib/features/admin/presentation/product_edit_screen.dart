@@ -29,6 +29,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   final _removableController = TextEditingController();
   final _variantNameController = TextEditingController();
   final _variantPriceController = TextEditingController();
+  final _variantDescController = TextEditingController();
 
   String _category = 'Comidas';
   bool _isAvailable = true;
@@ -76,6 +77,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _removableController.dispose();
     _variantNameController.dispose();
     _variantPriceController.dispose();
+    _variantDescController.dispose();
     super.dispose();
   }
 
@@ -85,7 +87,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       final res = await _supabase
           .from('product_customizations')
           .select(
-            'id, product_id, name, type, price, is_available, image_url, variant_id',
+            'id, product_id, name, description, type, price, is_available, image_url, variant_id',
           )
           .eq('product_id', currentProductId!);
       if (mounted) {
@@ -558,14 +560,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     required String type,
     double price = 0.0,
     int? variantId,
+    String? description,
   }) async {
     if (currentProductId == null || name.trim().isEmpty) return;
+    final trimmedDescription = description?.trim();
     await _supabase.from('product_customizations').insert({
       'product_id': currentProductId,
       'name': name.trim(),
       'type': type,
       'price': price,
       'variant_id': variantId,
+      if (type == 'variant')
+        'description': trimmedDescription == null || trimmedDescription.isEmpty
+            ? null
+            : trimmedDescription,
     });
     _loadCustomizations();
   }
@@ -575,7 +583,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     _loadCustomizations();
   }
 
-  /// Edita nombre y precio de una variante existente sin tocar su foto.
+  /// Edita nombre, precio y descripción sin tocar la foto de la variante.
   Future<void> _editVariantDialog(Map<String, dynamic> variant) async {
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -587,7 +595,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     try {
       await _supabase
           .from('product_customizations')
-          .update({'name': result['name'], 'price': result['price']})
+          .update({
+            'name': result['name'],
+            'price': result['price'],
+            'description': result['description'],
+          })
           .eq('id', variant['id']);
 
       await _loadCustomizations();
@@ -1219,12 +1231,22 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                               name: _variantNameController.text,
                               type: 'variant',
                               price: price,
+                              description: _variantDescController.text,
                             );
                             _variantNameController.clear();
                             _variantPriceController.clear();
+                            _variantDescController.clear();
                           },
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _variantDescController,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        hintText: 'Descripción opcional (Ej. 5 alitas)',
+                      ),
                     ),
                     ListView.builder(
                       shrinkWrap: true,
@@ -1237,6 +1259,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                         final hasImage =
                             imageUrl != null && imageUrl.isNotEmpty;
                         final isUploading = _uploadingVariantId == variantId;
+                        final description =
+                            v['description']?.toString().trim() ?? '';
 
                         return ListTile(
                           dense: true,
@@ -1250,6 +1274,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                             onTap: () => _editVariantDialog(v),
                             child: Text(
                               'Q${(v['price'] as num).toStringAsFixed(2)}'
+                              '${description.isNotEmpty ? ' · $description' : ''}'
                               '${hasImage ? ' · Con foto' : ' · Sin foto'}',
                             ),
                           ),
@@ -1268,7 +1293,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                                   size: 20,
                                   color: Colors.blueGrey,
                                 ),
-                                tooltip: 'Editar nombre o precio',
+                                tooltip: 'Editar nombre, precio o descripción',
                                 onPressed: () => _editVariantDialog(v),
                               ),
                               IconButton(
@@ -1489,7 +1514,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 }
 
-/// Diálogo para editar el nombre y el precio de una variante existente.
+/// Diálogo para editar el nombre, precio y descripción de una variante.
 ///
 /// Mantiene sus propios controladores temporales para poder liberarlos en
 /// [dispose] sin tocar la foto ni el resto de datos de la variante.
@@ -1505,6 +1530,7 @@ class _VariantEditDialog extends StatefulWidget {
 class _VariantEditDialogState extends State<_VariantEditDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _priceController;
+  late final TextEditingController _descriptionController;
   String? _errorText;
 
   @override
@@ -1516,18 +1542,23 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
     _priceController = TextEditingController(
       text: (widget.variant['price'] as num?)?.toStringAsFixed(2) ?? '0.00',
     );
+    _descriptionController = TextEditingController(
+      text: widget.variant['description']?.toString() ?? '',
+    );
   }
 
   @override
   void dispose() {
     _nameController.dispose();
     _priceController.dispose();
+    _descriptionController.dispose();
     super.dispose();
   }
 
   void _submit(BuildContext dialogContext) {
     final newName = _nameController.text.trim();
     final newPrice = double.tryParse(_priceController.text.trim());
+    final newDesc = _descriptionController.text.trim();
 
     if (newName.isEmpty) {
       setState(() => _errorText = 'Ingresa un nombre válido.');
@@ -1538,7 +1569,11 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
       return;
     }
 
-    Navigator.of(dialogContext).pop({'name': newName, 'price': newPrice});
+    Navigator.of(dialogContext).pop({
+      'name': newName,
+      'price': newPrice,
+      'description': newDesc.isEmpty ? null : newDesc,
+    });
   }
 
   @override
@@ -1563,6 +1598,15 @@ class _VariantEditDialogState extends State<_VariantEditDialog> {
             decoration: const InputDecoration(
               labelText: 'Precio',
               prefixText: 'Q ',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _descriptionController,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Descripción (opcional)',
               border: OutlineInputBorder(),
             ),
           ),

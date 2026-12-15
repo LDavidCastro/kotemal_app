@@ -73,7 +73,10 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
 
     // Si coincide el producto y las mismas notas, se suma cantidad; si tiene personalización distinta, se agrega por separado
     final index = state.indexWhere(
-      (item) => item.product.id == product.id && (item.notes ?? '') == itemNotes,
+      (item) =>
+          item.product.id == product.id &&
+          (item.notes ?? '') == itemNotes &&
+          (item.unitPrice - finalPrice).abs() < 0.01,
     );
 
     if (index >= 0) {
